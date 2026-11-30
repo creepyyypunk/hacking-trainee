@@ -1,0 +1,165 @@
+/* Вход, капсула загрузки, приветствие */
+
+.login { display: grid; place-items: center; }
+
+/* ---------- Оболочка: карточка → капсула → весь экран ----------
+   Размеры состояний заданы здесь, плавный переход между ними делает morph() в effects.js. */
+.shell {
+  position: relative;
+  z-index: 2;
+  width: 420px;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-window);
+  animation: card-in .4s ease-out;
+}
+@keyframes card-in { from { opacity: 0; transform: translateY(10px); } }
+
+/* Размер кнопки «get access» */
+.shell.is-capsule { width: 346px; height: 46px; border-radius: 23px; }
+
+.shell.is-full { width: 100vw; height: 100vh; border-radius: 0; }
+
+/* «Выключенный монитор»: на этом фоне потом включается CRT */
+.shell.is-off { background: var(--void); border-color: var(--void); }
+
+/* ---------- Форма входа ---------- */
+.login-content { padding: 36px 36px 32px; }
+.login-head { margin-bottom: 28px; text-align: center; }
+.login-title {
+  font: 700 28px/1.2 var(--mono);
+  letter-spacing: .04em;
+}
+.login-sub { margin-top: 8px; color: var(--muted); font: 400 13px var(--mono); }
+
+.login-form { display: grid; gap: 10px; }
+.login-form .btn { width: 100%; margin-top: 4px; font-family: var(--mono); }
+
+/* ---------- Содержимое капсулы ---------- */
+.capsule { position: absolute; inset: 0; }
+
+/* Все состояния лежат друг на друге, чтобы плавно сменяться */
+.capsule-item {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 400 14px/1 var(--mono);
+  white-space: pre;
+}
+
+/* Статус с animated: «дыхание» текста */
+.status-breath { animation: status-breath 1.6s ease-in-out infinite; }
+@keyframes status-breath {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .6; }
+}
+
+/* Многоточие (текст меняет JS в boot.js). Ширина фиксирована — три моно-точки, 0.6em каждая */
+.dots-js { display: inline-block; width: 1.8em; text-align: left; }
+
+/* Три точки перед «access granted» */
+.intro-dots { gap: 12px; }
+.intro-dots i {
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+  border-radius: 50%;
+  opacity: 0;
+  transition: opacity .25s;
+}
+.intro-dots i.is-on { opacity: 1; }
+
+.check svg { width: 24px; height: 24px; }
+.check path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+}
+
+.sandy-slot { position: absolute; left: 5px; }
+.sandy-avatar.glitch, .sandy-avatar.glitch::before, .sandy-avatar.glitch::after {
+  display: grid;
+  place-items: center;
+}
+.sandy-avatar {
+  width: 34px;
+  height: 34px;
+  background: var(--panel-2);
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  font-weight: 700;
+}
+
+/* ---------- Под капсулой: прогресс и логи ---------- */
+.boot-under {
+  position: absolute;
+  top: calc(50% + 23px + 18px);
+  left: calc(50% - 173px); /* по левому краю капсулы */
+  width: 440px;
+}
+
+.progress {
+  width: 346px;
+  height: 2px;
+  margin-bottom: 18px;
+  overflow: hidden;
+  background: var(--border);
+}
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform linear;
+}
+
+/* Фон с мягким краем прячет точечную сетку под мелким текстом */
+.boot-logs {
+  position: relative;
+  height: 126px;
+  overflow: hidden;
+  background: var(--bg);
+  box-shadow: 0 0 10px 6px var(--bg);
+}
+
+/* Строка без data-slot — стартовая: внизу, в размытии. Слот 0 — самая новая. */
+.log-line {
+  --y: 110px;
+  position: absolute;
+  inset: 0 0 auto;
+  overflow: hidden;
+  color: var(--muted);
+  font: 400 11px/18px var(--mono);
+  font-variant-ligatures: none;
+  text-overflow: ellipsis;
+  white-space: pre;
+  opacity: 0;
+  filter: blur(4px);
+  transform: translateY(var(--y));
+  transition: transform .22s ease-out, opacity .22s ease-out, filter .22s ease-out;
+}
+.log-line[data-slot] { opacity: .9; filter: blur(0); }
+.log-line[data-slot="0"] { --y: 92px; }
+.log-line[data-slot="1"] { --y: 74px; opacity: .8; }
+.log-line[data-slot="2"] { --y: 56px; opacity: .65; }
+.log-line[data-slot="3"] { --y: 38px; opacity: .45; filter: blur(.5px); }
+.log-line[data-slot="4"] { --y: 20px; opacity: .22; filter: blur(1.5px); }
+.log-line[data-slot="5"], .log-line[data-slot="6"] { --y: 2px; opacity: 0; filter: blur(4px); }
+.log-ok { color: var(--ok); }
+
+/* ---------- Приветствие поверх главной панели ---------- */
+.welcome {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 30px;
+  font-weight: 500;
+  pointer-events: none;
+}

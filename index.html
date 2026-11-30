@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HACKING TRAINEE</title>
+  <link rel="icon" href="data:,">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap">
+
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/effects.css">
+  <link rel="stylesheet" href="css/login.css">
+  <link rel="stylesheet" href="css/desktop.css">
+</head>
+<body>
+
+  <!-- Вход и загрузка: карточка схлопывается в капсулу и раскрывается на весь экран -->
+  <section class="screen dot-grid login" id="screen-login" hidden>
+    <div class="shell" id="shell">
+      <div class="login-content" id="login-content">
+        <header class="login-head">
+          <h1 class="login-title glitch" id="login-title" data-text="HACKING TRAINEE">HACKING TRAINEE</h1>
+          <p class="login-sub">secure access · v1.0</p>
+        </header>
+
+        <form class="login-form" id="login-form" novalidate autocomplete="off">
+          <div class="field">
+            <label class="field-label" for="login-name">Кто ты?</label>
+            <input class="input" id="login-name" type="text" maxlength="40"
+                   autocomplete="off" autocapitalize="off" spellcheck="false"
+                   aria-describedby="login-name-error">
+            <p class="field-error" id="login-name-error" aria-live="polite"></p>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="login-pass">Когда твой день рождения?</label>
+            <!-- one-time-code: чтобы Chrome не предлагал сохранить пароль посреди игры -->
+            <input class="input" id="login-pass" type="password" maxlength="20"
+                   placeholder="дд.мм.гггг" autocomplete="one-time-code"
+                   aria-describedby="login-pass-error">
+            <p class="field-error" id="login-pass-error" aria-live="polite"></p>
+          </div>
+
+          <!-- Без submit-кнопки Enter не отправляет форму с двумя полями -->
+          <button class="btn" type="submit">get access</button>
+        </form>
+      </div>
+      <div class="capsule" id="capsule" hidden></div>
+    </div>
+
+    <div class="boot-under" id="boot-under" hidden>
+      <div class="progress"><div class="progress-fill" id="boot-progress"></div></div>
+      <div class="boot-logs" id="boot-logs" aria-hidden="true"></div>
+    </div>
+  </section>
+
+  <!-- Главная панель (этап 2, пока заглушка) -->
+  <section class="screen desktop" id="screen-desktop" hidden>
+    <main class="workspace dot-grid" id="workspace"></main>
+    <p class="welcome" id="welcome" hidden></p>
+  </section>
+
+  <!-- Заглушка для телефонов -->
+  <div class="mobile-stub">Открой на ПК</div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

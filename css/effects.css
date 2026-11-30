@@ -1,0 +1,132 @@
+/* Эффекты. Запускаются из js/effects.js.
+   1. глитч              — .glitch + .is-glitching
+   2. расшифровка текста — целиком в JS, здесь только .decrypt
+   3. CRT-включение      — .crt-on
+   4. разрыв экрана      — .tear
+   5. сканлайны          — .scanlines (и .scanlines-fade для плавного ухода)
+   6. штамп              — .stamp */
+
+/* ---------- 1. Глитч ----------
+   Нужен data-text с той же строкой: из него делаются две цветные копии. */
+.glitch { position: relative; display: inline-block; white-space: nowrap; }
+
+.glitch::before,
+.glitch::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.glitch::before { color: var(--accent); }
+.glitch::after  { color: var(--warn); }
+
+.glitch.is-glitching         { animation: glitch-base .36s steps(1) infinite; }
+.glitch.is-glitching::before { opacity: .85; animation: glitch-a .42s steps(1) infinite; }
+.glitch.is-glitching::after  { opacity: .85; animation: glitch-b .34s steps(1) infinite; }
+
+@keyframes glitch-base {
+  0%, 100% { transform: none; }
+  20% { transform: translateX(-2px); }
+  40% { transform: translateX(3px) skewX(-4deg); }
+  60% { transform: none; }
+  80% { transform: translateX(1px) skewX(3deg); }
+}
+@keyframes glitch-a {
+  0%   { clip-path: inset(8% 0 72% 0);  transform: translateX(-6px); }
+  25%  { clip-path: inset(62% 0 10% 0); transform: translateX(5px); }
+  50%  { clip-path: inset(34% 0 48% 0); transform: translateX(-9px); }
+  75%  { clip-path: inset(80% 0 4% 0);  transform: translateX(4px); }
+}
+@keyframes glitch-b {
+  0%   { clip-path: inset(70% 0 12% 0); transform: translateX(7px); }
+  25%  { clip-path: inset(18% 0 60% 0); transform: translateX(-5px); }
+  50%  { clip-path: inset(52% 0 30% 0); transform: translateX(8px); }
+  75%  { clip-path: inset(4% 0 84% 0);  transform: translateX(-6px); }
+}
+
+/* ---------- 2. Расшифровка ---------- */
+/* Лигатуры JetBrains Mono склеивают шум вроде "#{" — отключаем */
+.decrypt { font-family: var(--mono); font-variant-ligatures: none; white-space: pre; }
+
+/* ---------- 3. CRT-включение ----------
+   Точка → горизонтальная линия → весь экран. Вспышка — накладка ::after:
+   дешевле, чем filter на весь экран. */
+.crt-on { animation: crt-open var(--crt-ms, 900ms) both; }
+
+.crt-on::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  background: var(--text);
+  pointer-events: none;
+  animation: crt-flash var(--crt-ms, 900ms) both;
+}
+
+@keyframes crt-open {
+  0%   { transform: scale(0, .004); animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+  35%  { transform: scale(1, .004); }
+  45%  { transform: scale(1, .004); animation-timing-function: cubic-bezier(.2, .9, .2, 1); }
+  100% { transform: none; }
+}
+@keyframes crt-flash {
+  0%, 45% { opacity: 1; }
+  70%     { opacity: .25; }
+  78%     { opacity: .4; }
+  100%    { opacity: 0; }
+}
+
+/* ---------- 4. Разрыв экрана ----------
+   Слой с двумя копиями экрана; форма обрыва задаётся clip-path из JS. */
+.tear { position: fixed; inset: 0; z-index: 100; overflow: hidden; }
+.tear-half { position: absolute; inset: 0; will-change: transform; }
+/* Копии не должны заново проигрывать анимации оригинала.
+   (Полёт половин запускается через element.animate — его это не касается.) */
+.tear-half, .tear-half *, .tear-half *::before, .tear-half *::after {
+  animation: none !important;
+  transition: none !important;
+}
+.tear-edge { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tear-edge polyline {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+
+/* ---------- 5. Сканлайны ---------- */
+.scanlines::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  background: repeating-linear-gradient(to bottom, rgb(0 0 0 / .22) 0 1px, transparent 1px 3px);
+}
+.scanlines-fade::before { animation: scanlines-fade var(--scanlines-ms, 1600ms) ease-in both; }
+@keyframes scanlines-fade { to { opacity: 0; } }
+
+/* ---------- 6. Штамп ----------
+   Без анимации — уже «впечатан». Наклон через rotate, чтобы transform остался эффекту. */
+.stamp {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  rotate: -8deg;
+  padding: 12px 20px;
+  background: var(--panel);
+  border: 3px solid var(--accent);
+  border-radius: var(--r-btn);
+  color: var(--accent);
+  font: 700 26px/1.2 var(--mono);
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
+.stamp .glitch::before { color: var(--text); } /* мятная копия на мятном тексте не видна */
+.stamp.is-slamming { animation: stamp-slam .26s cubic-bezier(.5, 0, .9, .4) both; }
+@keyframes stamp-slam {
+  from { opacity: 0; transform: scale(2.8); }
+  to   { opacity: 1; transform: none; }
+}

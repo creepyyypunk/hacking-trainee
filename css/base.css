@@ -1,0 +1,130 @@
+/* Токены стиля «Графит», сброс и общие компоненты */
+
+:root {
+  --void:    #0B0C0D; /* «выключенный монитор» под экранами, виден при CRT-включении */
+  --bg:      #141517;
+  --panel:   #1E2023;
+  --panel-2: #25282C;
+  --window:  #1A1C1F;
+  --border:  #2E3135;
+  --line:    #3A3D42;
+  --text:    #E6E6E3;
+  --text-2:  #C9CBCE;
+  --muted:   #9A9DA1;
+  --dim:     #6E7277;
+  --accent:  #7CE0C3;
+  --ok:      #5BD08A;
+  --warn:    #F2A07B;
+
+  --r-btn:    10px;
+  --r-field:  12px;
+  --r-window: 16px;
+  --r-work:   20px;
+  --grid:     22px;
+
+  --font: "Inter", system-ui, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", Consolas, monospace;
+
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--void);
+  color: var(--text);
+  font: 400 15px/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, p, ul { margin: 0; padding: 0; }
+ul { list-style: none; }
+button, input { font: inherit; color: inherit; }
+
+[hidden] { display: none !important; }
+
+::selection { background: var(--accent); color: var(--bg); }
+
+/* ---------- Экраны ---------- */
+.screen {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background-color: var(--bg);
+}
+
+.dot-grid {
+  background-image: radial-gradient(circle, var(--border) 1px, transparent 1.5px);
+  background-size: var(--grid) var(--grid);
+  background-position: center;
+}
+
+/* ---------- Поля ---------- */
+.field-label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.input {
+  display: block;
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  background: var(--window);
+  border: 1px solid var(--border);
+  border-radius: var(--r-field);
+  outline: none;
+  font-family: var(--mono);
+  caret-color: var(--accent);
+  transition: border-color .15s;
+}
+.input::placeholder { color: var(--dim); }
+.input:hover { border-color: var(--line); }
+.input:focus { border-color: var(--accent); }
+.input[aria-invalid="true"] { border-color: var(--warn); }
+
+/* Высота зарезервирована, чтобы карточка не прыгала при ошибке */
+.field-error {
+  min-height: 20px;
+  margin-top: 6px;
+  color: var(--warn);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Кнопка ---------- */
+.btn {
+  height: 46px;
+  padding: 0 20px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-btn);
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color .15s, color .15s;
+}
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn:disabled { cursor: default; }
+
+/* ---------- Телефоны не поддерживаем ---------- */
+.mobile-stub {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  place-items: center;
+  background: var(--bg);
+  font: 500 20px var(--mono);
+}
+@media (max-width: 640px), (hover: none) and (pointer: coarse) {
+  .mobile-stub { display: grid; }
+}

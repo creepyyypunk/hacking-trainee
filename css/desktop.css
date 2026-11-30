@@ -1,0 +1,10 @@
+/* Главная панель. Этап 1 — заглушка: пустая рабочая область */
+
+.desktop { padding: 16px; }
+
+.workspace {
+  height: 100%;
+  background-color: var(--window);
+  border: 1px solid var(--border);
+  border-radius: var(--r-work);
+}
