@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="css/effects.css">
   <link rel="stylesheet" href="css/login.css">
   <link rel="stylesheet" href="css/desktop.css">
+  <link rel="stylesheet" href="css/sandy.css">
 </head>
 <body>
 
@@ -57,10 +58,43 @@
     </div>
   </section>
 
-  <!-- Главная панель (этап 2, пока заглушка) -->
+  <!-- Главный экран -->
   <section class="screen desktop" id="screen-desktop" hidden>
-    <main class="workspace dot-grid" id="workspace"></main>
+    <div class="desktop-ui" id="desktop-ui">
+      <header class="topbar">
+        <span class="app-title" id="app-title"></span>
+        <nav class="tabs" id="tabs"></nav>
+        <span class="player" id="player-ip"></span>
+      </header>
+      <main class="workspace dot-grid" id="workspace">
+        <p class="workspace-empty" id="workspace-empty">ВЫБЕРИ РАЗДЕЛ</p>
+      </main>
+      <div class="cards-layer" id="cards-layer"></div>
+    </div>
+
     <p class="welcome" id="welcome" hidden></p>
+
+    <!-- Сценарий: ловит клики, внутри — затемнение с вырезом -->
+    <div class="script-layer" id="script-layer" hidden>
+      <div class="spotlight is-empty" id="spotlight"></div>
+    </div>
+
+    <div class="sandy-root" id="sandy" hidden>
+      <div class="sandy-face" id="sandy-face" role="img" aria-label="Сэнди">
+        <span class="sandy-float">
+          <svg viewBox="0 0 22 22" aria-hidden="true">
+            <rect class="sandy-visor" x="2" y="7" width="18" height="8" rx="2.5"/>
+            <g class="sandy-eyes" id="sandy-eyes"></g>
+          </svg>
+        </span>
+      </div>
+      <div class="sandy-body" id="sandy-body" hidden>
+        <p class="sandy-name">СЭНДИ</p>
+        <p class="sandy-text"><span id="sandy-shown"></span><span class="sandy-caret"></span><span class="sandy-rest" id="sandy-rest"></span></p>
+        <p class="sandy-hint" id="sandy-hint" hidden>клик — дальше</p>
+        <div class="sandy-choices" id="sandy-choices"></div>
+      </div>
+    </div>
   </section>
 
   <!-- Заглушка для телефонов -->

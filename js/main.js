@@ -1,55 +1,20 @@
-// Точка входа: роутинг экранов и сохранение прогресса.
+// Точка входа: роутинг экранов.
 
 import { runBoot, runWelcome, runWelcomeBack } from './boot.js';
+import { clampCards, initCards } from './cards.js';
+import { initDesktop } from './desktop.js';
 import { crtOn } from './effects.js';
+import { prepareStory, startStory } from './engine.js';
 import { runLogin } from './login.js';
-
-// ---------- Сохранение ----------
-
-const STORAGE_PREFIX = 'hacking-trainee';
-const SAVE_KEY = `${STORAGE_PREFIX}:save`;
-
-function loadState() {
-  try {
-    return JSON.parse(localStorage.getItem(SAVE_KEY)) ?? {};
-  } catch {
-    return {};
-  }
-}
-
-function saveState(patch) {
-  try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ ...loadState(), ...patch }));
-  } catch {
-    // хранилище недоступно — играем без сохранения
-  }
-}
-
-// ?reset стирает прогресс и открывает страницу заново уже без параметра,
-// чтобы F5 не сбрасывал снова. Возвращает true, если идёт перезагрузка.
-function handleReset() {
-  const url = new URL(location.href);
-  if (!url.searchParams.has('reset')) return false;
-
-  try {
-    Object.keys(localStorage)
-      .filter((key) => key.startsWith(STORAGE_PREFIX))
-      .forEach((key) => localStorage.removeItem(key));
-  } catch {
-    // сбрасывать нечего
-  }
-  url.searchParams.delete('reset');
-  location.replace(url);
-  return true;
-}
-
-// ---------- Экраны ----------
+import { initSandy } from './sandy.js';
+import { handleReset, loadState, saveState } from './store.js';
 
 const SCREENS = ['login', 'desktop'];
 const getScreen = (name) => document.getElementById(`screen-${name}`);
 
 function showScreen(name) {
   for (const other of SCREENS) getScreen(other).hidden = other !== name;
+  if (name === 'desktop') clampCards();
 }
 
 // Первый вход: форма → загрузка → панель → приветствие
@@ -73,9 +38,17 @@ async function playWelcomeBack() {
   await crtOn(getScreen('desktop'), 700);
 }
 
-// ---------- Старт ----------
+async function start() {
+  initDesktop();
+  initCards();
+  initSandy();
+  const jumped = prepareStory(); // ?step=<id> — сразу на главный экран
 
-if (!handleReset()) {
-  if (loadState().loginPassed) playWelcomeBack();
-  else playIntro();
+  if (jumped) showScreen('desktop');
+  else if (loadState().loginPassed) await playWelcomeBack();
+  else await playIntro();
+
+  startStory();
 }
+
+if (!handleReset()) start();

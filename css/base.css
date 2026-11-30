@@ -15,11 +15,13 @@
   --accent:  #7CE0C3;
   --ok:      #5BD08A;
   --warn:    #F2A07B;
+  --danger:  #E5484D; /* только замок Гераньки */
+  --hairline: #222427; /* тонкие линии главного экрана */
+  --sheet:   #17181A; /* окна разделов */
 
   --r-btn:    10px;
   --r-field:  12px;
   --r-window: 16px;
-  --r-work:   20px;
   --grid:     22px;
 
   --font: "Inter", system-ui, "Segoe UI", sans-serif;
@@ -39,6 +41,14 @@ body {
   color: var(--text);
   font: 400 15px/1.5 var(--font);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Лигатуры моно-шрифта отключены везде: JetBrains Mono склеивает "..", "...", "#{" и т.п.
+   в глифы другой ширины. !important нужен, потому что шорткат font: в любом правиле
+   (.input, .log-line…) сбрасывает font-variant-ligatures и font-feature-settings. */
+*, *::before, *::after {
+  font-variant-ligatures: none !important;
+  font-feature-settings: "liga" 0, "calt" 0 !important;
 }
 
 h1, p, ul { margin: 0; padding: 0; }

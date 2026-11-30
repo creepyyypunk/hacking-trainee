@@ -46,8 +46,8 @@
 }
 
 /* ---------- 2. Расшифровка ---------- */
-/* Лигатуры JetBrains Mono склеивают шум вроде "#{" — отключаем */
-.decrypt { font-family: var(--mono); font-variant-ligatures: none; white-space: pre; }
+/* Лигатуры отключены глобально (base.css) */
+.decrypt { font-family: var(--mono); white-space: pre; }
 
 /* ---------- 3. CRT-включение ----------
    Точка → горизонтальная линия → весь экран. Вспышка — накладка ::after:

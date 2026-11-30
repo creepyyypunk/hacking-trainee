@@ -153,7 +153,7 @@ function statusNode({ text, animated }) {
 
   if (animated) {
     label.className = 'status-breath';
-    label.insertAdjacentHTML('beforeend', '<span class="dots-js" aria-hidden="true"></span>');
+    label.insertAdjacentHTML('beforeend', '<span class="dots-js" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span>');
   }
   return el;
 }
@@ -163,11 +163,12 @@ let dotsTimer = null;
 
 function startDots(el) {
   stopDots();
+  const dots = [...el.children];
   let count = 0;
-  el.textContent = '';
+  dots.forEach((dot) => dot.classList.remove('is-on'));
   dotsTimer = setInterval(() => {
-    count = (count + 1) % 4; // 0 → 1 → 2 → 3 → 0
-    el.textContent = '.'.repeat(count);
+    count = (count + 1) % 4; // 0 → 1 → 2 → 3 → 0: загорается столько точек, какой шаг
+    dots.forEach((dot, i) => dot.classList.toggle('is-on', i < count));
   }, DOTS_STEP_MS);
 }
 

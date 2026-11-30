@@ -57,8 +57,11 @@
   50% { opacity: .6; }
 }
 
-/* Многоточие (текст меняет JS в boot.js). Ширина фиксирована — три моно-точки, 0.6em каждая */
+/* Многоточие: три точки всегда на своих местах, JS (boot.js) переключает только .is-on.
+   Ширина фиксирована — три моно-точки по 0.6em. */
 .dots-js { display: inline-block; width: 1.8em; text-align: left; }
+.dots-js > span { opacity: 0; transition: opacity .12s; }
+.dots-js > span.is-on { opacity: 1; }
 
 /* Три точки перед «access granted» */
 .intro-dots { gap: 12px; }
@@ -136,7 +139,6 @@
   overflow: hidden;
   color: var(--muted);
   font: 400 11px/18px var(--mono);
-  font-variant-ligatures: none;
   text-overflow: ellipsis;
   white-space: pre;
   opacity: 0;

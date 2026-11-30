@@ -3,7 +3,7 @@
 // Фразы в капсуле
 export const TEXTS = {
   granted: 'access granted',
-  sandyHere: 'Я тут! Погнали',
+  sandyHere: 'Всёё, я тут, газз',
   welcome: 'Добро пожаловать, Бульбик',
   welcomeBack: 'welcome back, бульбик',
 };
@@ -21,7 +21,7 @@ export const STATUSES = [
   { text: 'ещё чуть-чуть', ms: 1000 },
   { text: 'щаща', ms: 1000 },
   { text: 'ща придёт', ms: 1000 },
-  { text: 'почти пришла', ms: 1000 },
+  { text: 'она уже тут', ms: 1000 },
 ];
 
 // Шаг бегущего многоточия в статусах, мс: «» → «.» → «..» → «...» → «»
