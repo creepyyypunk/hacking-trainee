@@ -1,5 +1,7 @@
 // Щит вокруг узла: трескается и рассыпается. SVG кладётся внутрь узла и качается вместе с ним.
 
+import { animate, finished } from '../clock.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const RADIUS = 54; // как у кольца .is-shielded в map.css
 const SECTORS = 11;
@@ -41,10 +43,11 @@ export async function breakShield(nodeEl, { crackMs, shatterMs }) {
   // Трещины бегут от центра рывками
   await Promise.all(shards.map(({ polygon, mid }) => {
     const far = Math.hypot(...mid) / RADIUS;
-    return polygon.animate(
+    return finished(animate(
+      polygon,
       [{ strokeOpacity: 0, fillOpacity: 0.04 }, { strokeOpacity: 1, fillOpacity: 0.14 }],
       { duration: 90, delay: crackMs * (far * 0.65 + Math.random() * 0.25), easing: 'steps(2)', fill: 'both' },
-    ).finished;
+    ));
   }));
 
   // Осколки разлетаются и осыпаются
@@ -52,7 +55,8 @@ export async function breakShield(nodeEl, { crackMs, shatterMs }) {
   await Promise.all(shards.map(({ polygon, mid: [x, y] }) => {
     const push = 0.7 + Math.random() * 1.1;
     const spin = (Math.random() - 0.5) * 260;
-    return polygon.animate(
+    return finished(animate(
+      polygon,
       [
         { transform: 'none', opacity: 1, easing: 'cubic-bezier(.1, .8, .3, 1)' },
         {
@@ -65,7 +69,7 @@ export async function breakShield(nodeEl, { crackMs, shatterMs }) {
         },
       ],
       { duration: shatterMs * (0.75 + Math.random() * 0.25), fill: 'both' },
-    ).finished;
+    ));
   }));
   svg.remove();
 }

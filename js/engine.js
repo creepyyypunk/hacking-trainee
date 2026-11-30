@@ -1,36 +1,44 @@
 // Движок сценария: идёт по шагам story.js, показывает комментарии на события.
+// Прыжок на любой шаг без перезагрузки — goTo(id).
 
-import { emit, on, once } from './bus.js';
-import { lockTabs, openTab, pulseTab, unlockTabs } from './desktop.js';
-import { setMap } from './modules/map.js';
-import { beginScript, comment, endScript, sayScript, showSandy } from './sandy.js';
+import { emit, on } from './bus.js';
+import * as cards from './cards.js';
+import { fastForward, stopAll } from './clock.js';
+import * as desktop from './desktop.js';
+import * as effects from './effects.js';
+import * as intro from './intro.js';
+import * as map from './modules/map.js';
+import * as sandy from './sandy.js';
+import * as screens from './screens.js';
 import { loadState, saveState } from './store.js';
 import { comments, story } from './story.js';
 
-const HINT_LINES = 2; // на скольких первых репликах висит «клик — дальше»
+const HINT_LINES = 2;   // на скольких первых репликах висит «клик — дальше»
+const SKIP_LIMIT = 500; // страховка: «Пропустить» не крутится вечно
 
-let startIndex = 0;
+// У модуля есть reset() — исходное состояние — и applyState(state), если ему есть что применять.
+// Порядок важен: окно раздела (desktop) открывается, когда состояние карты уже готово.
+// Новый раздел (конструктор и т.д.) — добавить сюда перед desktop.
+const MODULES = [effects, sandy, screens, intro, cards, map, desktop];
+
 let current = null; // текущий шаг
 let running = false;
+let runId = 0;      // номер прохода: старый после прыжка узнаёт, что его заменили
+let offAwaited = null;
 
 // То, что доступно в onEnter/onDone
-const api = { pulseTab, comment, emit };
+const api = { pulseTab: desktop.pulseTab, comment: sandy.comment, emit };
+
+export const getCurrent = () => current;
 
 // ---------- Запуск ----------
 
-// Выбирает, с какого шага начать, и восстанавливает замки вкладок и состояние карты.
-// Возвращает true, если сработал прыжок ?step=<id>.
-export function prepareStory() {
+export function startStory() {
   const jump = new URLSearchParams(location.search).get('step');
-  const jumpIndex = story.findIndex((step) => step.id === jump);
-  if (jump && jumpIndex < 0) {
-    console.warn(`?step=${jump}: нет такого шага. Есть: ${story.map((step) => step.id).join(', ')}`);
-  }
+  if (jump && goTo(jump)) return;
 
-  startIndex = jumpIndex >= 0 ? jumpIndex : savedIndex();
-  // Они зависят от всех пройденных шагов, поэтому проигрываем их по порядку
-  story.slice(0, startIndex + 1).forEach(applyState);
-  return jumpIndex >= 0;
+  // Вход уже пройден — короткая версия, дальше с сохранённого места
+  play(savedIndex() === 0 ? story[0] : story.find((step) => step.aside));
 }
 
 function savedIndex() {
@@ -40,53 +48,138 @@ function savedIndex() {
   return stepDone ? index + 1 : index;
 }
 
-export async function startStory() {
-  running = true;
-  await showSandy();
-  for (let i = startIndex; i < story.length; i++) {
-    await runStep(story[i], story[i + 1]);
+// С какого шага продолжать после «welcome back». Сценарий пройден — с последнего
+const resumeStep = () => story.slice(savedIndex()).find((step) => !step.intro) ?? story.at(-1);
+
+function nextOf(step) {
+  if (step.aside) return resumeStep();
+  return story.slice(story.indexOf(step) + 1).find((item) => !item.aside);
+}
+
+// ---------- Прыжок ----------
+
+// Останавливает всё, возвращает модули в исходное состояние и запускает шаг,
+// как будто всё до него пройдено. Возвращает false, если такого шага нет.
+export function goTo(id) {
+  const step = story.find((item) => item.id === id);
+  if (!step) {
+    console.warn(`Нет шага «${id}». Есть: ${story.map((item) => item.id).join(', ')}`);
+    return false;
   }
+
+  const run = ++runId;
+  stop();
+  // Уже сработавшие промисы доиграют до конца задачи — после них останавливаем ещё раз
+  setTimeout(() => {
+    if (run !== runId) return; // успели прыгнуть куда-то ещё
+    stop();
+    for (const module of MODULES) module.reset();
+    saveState({ hintsShown: buildState(step).hintsShown ?? HINT_LINES });
+    play(step);
+  });
+  return true;
+}
+
+function stop() {
+  running = false;
   current = null;
+  offAwaited?.();
+  offAwaited = null;
+  lastLines.clear();
+  stopAll();
+}
+
+// Мгновенно завершает то, что сейчас идёт: реплику, анимацию, сцену.
+// Ничего не идёт, шаг ждёт игрока — посылает событие, которого он ждёт.
+let skipping = false;
+
+export async function skip() {
+  if (skipping) return;
+  skipping = true;
+  const mark = () => `${runId}/${current?.id}/${sandy.getLineNumber()}`;
+  const before = mark();
+  let idle = true;
+
+  for (let i = 0; i < SKIP_LIMIT && mark() === before; i++) {
+    const skippedLine = sandy.skipLine();
+    const skippedTime = fastForward();
+    if (!skippedLine && !skippedTime) break;
+    idle = false;
+    await new Promise((resolve) => { setTimeout(resolve); }); // настоящий таймер, не игровой
+  }
+  skipping = false;
+  if (idle && current?.waitFor) emit(current.waitFor);
 }
 
 // ---------- Шаги ----------
 
-async function runStep(step, nextStep) {
+async function play(first) {
+  const run = runId;
+  // После прыжка старый проход должен замереть, а не продолжиться
+  const live = (promise) => new Promise((resolve) => {
+    Promise.resolve(promise).then((value) => { if (run === runId) resolve(value); });
+  });
+
+  running = true;
+  for (let step = first; step; step = nextOf(step)) {
+    await runStep(step, live);
+  }
+  current = null;
+}
+
+async function runStep(step, live) {
   current = step;
-  saveState({ step: step.id, stepDone: false });
-  applyState(step);
+  // «welcome back» — не место в сценарии, прогресс не трогает
+  if (!step.aside) saveState({ step: step.id, stepDone: false });
+  emit(`step:start:${step.id}`);
   // Подписываемся заранее: событие может случиться, пока идут реплики
-  const awaited = step.waitFor ? once(step.waitFor) : null;
-  if (step.tab) openTab(step.tab);
+  const awaited = step.waitFor ? awaitEvent(step.waitFor) : null;
+  const state = buildState(step);
+  for (const module of MODULES) module.applyState?.(state);
+  if (state.sandy) await live(sandy.showSandy());
   step.onEnter?.(api);
 
   const lines = step.lines ?? [];
   if (step.mode === 'script') {
-    beginScript();
+    sandy.beginScript();
     for (const [i, line] of lines.entries()) {
-      await sayScript({
+      await live(sandy.sayScript({
         ...line,
         spotlight: line.spotlight ?? step.spotlight,
         choice: i === lines.length - 1 ? step.choice : undefined,
         hint: takeHint(),
-      });
+      }));
     }
     // Между двумя script-шагами подряд затемнение не мигает
-    if (nextStep?.mode !== 'script') await endScript();
+    if (nextOf(step)?.mode !== 'script') await live(sandy.endScript());
   } else {
-    for (const line of lines) await comment(line);
+    for (const line of lines) await live(sandy.comment(line));
   }
 
-  await awaited;
+  await live(awaited);
   step.onDone?.(api);
-  saveState({ stepDone: true });
+  if (!step.aside) saveState({ stepDone: true });
   emit(`step:done:${step.id}`);
 }
 
-function applyState(step) {
-  if (step.lockTabs) lockTabs(step.lockTabs);
-  if (step.unlockTabs) unlockTabs(step.unlockTabs);
-  if (step.map) setMap(step.map);
+// Каким всё должно быть к началу шага. Модули получают это через applyState;
+// чего в состоянии нет, то не трогают (при прыжке перед этим был reset).
+function buildState(step) {
+  const state = { tabs: {}, map: {} };
+  // «welcome back» показывают поверх того места, куда потом вернутся
+  if (step.aside) resumeStep().setup(state);
+  step.setup(state);
+  return state;
+}
+
+function awaitEvent(name) {
+  return new Promise((resolve) => {
+    offAwaited = on(name, (data) => {
+      offAwaited?.();
+      offAwaited = null;
+      resolve(data);
+    });
+  });
 }
 
 function takeHint() {
@@ -98,11 +191,13 @@ function takeHint() {
 
 // ---------- Комментарии ----------
 
+const lastLines = new Map(); // ключ → прошлая реплика: подряд одну и ту же не повторяем
+
 on('*', (name) => {
   if (!running) return;
 
   const line = findComment(name);
-  if (line) comment(line);
+  if (line) sandy.comment(line);
 
   // Шаг ждёт одну вкладку, а открыли другую
   const awaited = current?.mode === 'free' ? current.waitFor : null;
@@ -110,8 +205,6 @@ on('*', (name) => {
     emit(name.replace('tab:open:', 'tab:early:'));
   }
 });
-
-const lastLines = new Map(); // ключ → прошлая реплика: подряд одну и ту же не повторяем
 
 function findComment(name) {
   const key = name in comments ? name : name.replace(/[^:]+$/, '*');

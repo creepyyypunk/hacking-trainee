@@ -3,6 +3,7 @@
 // регистрируют модули: id «<вид>:<ключ>», например node:router.
 
 import { emit } from './bus.js';
+import { animate } from './clock.js';
 import { clampToScreen, makeDraggable } from './drag.js';
 import { shake } from './effects.js';
 import { HELP_CARDS } from './help-cards.js';
@@ -76,7 +77,7 @@ export function flashCard(id) {
   const card = floating.get(id);
   if (!card) return false;
   raise(card.el);
-  card.el.animate({ borderColor: ['#7CE0C3', '#2E3135'] }, { duration: 900 });
+  animate(card.el, { borderColor: ['#7CE0C3', '#2E3135'] }, { duration: 900 });
   return true;
 }
 
@@ -187,6 +188,28 @@ function moveCard(card, pos) {
 // Вызывается, когда главный экран стал виден
 export function clampCards() {
   for (const card of floating.values()) moveCard(card, card.pos);
+}
+
+// Вернуть все открепленные карточки на место
+export function closeAllCards() {
+  for (const id of [...floating.keys()]) unpin(id);
+}
+
+export const countCards = () => floating.size;
+
+// Без событий: для сценария ничего не произошло
+export function reset() {
+  for (const { el } of floating.values()) el.remove();
+  floating.clear();
+  saveCards();
+}
+
+// cards — какие карточки уже открепили: [{ id, x, y }]; нет поля — не трогать
+export function applyState({ cards }) {
+  if (!cards) return;
+  reset();
+  for (const { id, x, y } of cards) addFloating(id, { x, y });
+  saveCards();
 }
 
 function saveCards() {

@@ -1,8 +1,10 @@
 // СЦЕНАРИЙ: шаги и комментарии. Контент отдельно от движка (engine.js).
 // Автор в репликах — «сесней», это не опечатка.
 //
-// Шаг: { id, mode: 'script'|'free', lines, spotlight, lockTabs, unlockTabs, choice, tab, map, waitFor, onEnter, onDone }
-//   tab — раздел, который шаг открывает сам; map — правка состояния сетевой карты (modules/map.js)
+// Шаг: { id, mode: 'script'|'free', setup, lines, spotlight, choice, waitFor, onEnter, onDone }
+//   setup(state) — ОБЯЗАТЕЛЬНО: каким всё должно быть к началу шага, «как будто всё до него пройдено»
+//   (прыжок отладчика и ?step= опираются только на него, см. «Отладчик» в CLAUDE.md)
+//   intro — шаг до появления Сэнди; aside — вне прохода по порядку («welcome back»)
 // Реплика: { text, emotion, anchor, placement, spotlight }
 //   emotion — normal, happy, shock, sly, angry
 //   anchor  — 'center' или селектор элемента; без anchor Сэнди остаётся на месте
@@ -15,12 +17,95 @@ const atTab = (id, emotion, text) => ({
 // Комментарий при входе в шаг: ничего не блокирует, шаг не ждёт, пока он погаснет
 const say = (emotion, text) => ({ comment }) => comment({ emotion, text });
 
-export const story = [
-  // ---------- Экскурсия ----------
+// ---------- Состояния для setup ----------
+// state: {
+//   screen: 'login'|'desktop',
+//   sandy: true — Сэнди на экране,
+//   tabs: { locked: 'all'|[id…], open: id|null },   нет поля — не трогать
+//   map: { layer, go, scan, cracked, select },      смысл полей — modules/map.js
+//   cards: [{ id, x, y }],                          откреплённые карточки; нет поля — не трогать
+//   hintsShown: 0,                                  показать заново «клик — дальше» (только при прыжке)
+// }
+
+const atLogin = (state) => {
+  state.screen = 'login';
+  state.sandy = false;
+  state.tabs.open = null;
+};
+
+const firstLogin = (state) => {
+  atLogin(state);
+  state.hintsShown = 0;
+};
+
+const onDesktop = (locked, sandy = true) => (state) => {
+  state.screen = 'desktop';
+  state.sandy = sandy;
+  state.tabs.locked = locked;
+};
+
+// Первые реплики Сэнди: подсказка «клик — дальше» ещё не показана
+const meetSandy = (sandy) => (state) => {
+  onDesktop('all', sandy)(state);
+  state.tabs.open = null;
+  state.hintsShown = 0;
+};
+
+// Сетевая карта открыта, вкладки уже разблокированы (кроме Гераньки).
+// select по умолчанию не задан: открытую игроком карточку при обычном проходе не трогаем
+const onMap = (map) => (state) => {
+  onDesktop(['geranka'])(state);
+  state.tabs.open = 'map';
+  Object.assign(state.map, { go: null, scan: 'off', cracked: false, ...map });
+};
+
+// ---------- Шаги ----------
+
+const chapter = (title, steps) => steps.map((step) => ({ ...step, chapter: title }));
+const play = (name) => ({ emit }) => emit(name);
+
+const intro = chapter('Вход', [
+  {
+    id: 'login',
+    mode: 'free',
+    intro: true,
+    setup: firstLogin,
+    onEnter: play('intro:play:login'),
+    waitFor: 'intro:done:login',
+  },
+  {
+    id: 'boot',
+    mode: 'free',
+    intro: true,
+    setup: firstLogin,
+    onEnter: play('intro:play:boot'),
+    waitFor: 'intro:done:boot',
+  },
+  {
+    id: 'welcome',
+    mode: 'free',
+    intro: true,
+    setup: meetSandy(false),
+    onEnter: play('intro:play:welcome'),
+    waitFor: 'intro:done:welcome',
+  },
+  // Повторное открытие игры: после него — сохранённый шаг
+  {
+    id: 'welcome-back',
+    mode: 'free',
+    intro: true,
+    aside: true,
+    setup: atLogin,
+    onEnter: play('intro:play:back'),
+    waitFor: 'intro:done:back',
+  },
+]);
+
+const tour = chapter('Этап 2 · экскурсия', [
   {
     id: 'hello',
     mode: 'script',
-    lockTabs: 'all',
+    setup: meetSandy(true),
     lines: [
       { emotion: 'normal', anchor: 'center', text: 'Йоу! Так вот ты какая, Бульбик. Я Сэнди — ассистент, напарница и, если что, адвокат.' },
       { emotion: 'sly', anchor: 'center', text: 'Сесней велел провести тебе экскурсию. Скукотища, но ладно. Погнали, быстро.' },
@@ -29,6 +114,7 @@ export const story = [
   {
     id: 'tour',
     mode: 'script',
+    setup: onDesktop('all'),
     lines: [
       atTab('map', 'normal', 'Сетевая карта. Тут видно все устройства вокруг: компы, телефоны, всякое. Через неё мы найдём сеснея.'),
       atTab('builder', 'happy', 'Конструктор. Собираем тут всяких зверушек: разведчиков, трояны и кое-что пострашнее. Как лего, только незаконно. Шучу. Наверное.'),
@@ -40,6 +126,7 @@ export const story = [
   {
     id: 'pitch',
     mode: 'script',
+    setup: onDesktop('all'),
     lines: [
       { emotion: 'normal', anchor: 'center', text: 'Ну вот и всё. Скука, да?' },
       { emotion: 'sly', anchor: 'center', text: 'Слушай... мы же подруги? Как тебе идея взломать сеснея?' },
@@ -59,26 +146,27 @@ export const story = [
   {
     id: 'agree',
     mode: 'script',
+    setup: onDesktop('all'),
     lines: [
-      { emotion: 'happy', text: 'Вот это я понимаю! Знала, что ты своя.' },
+      { emotion: 'happy', anchor: 'center', text: 'Вот это я понимаю! Знала, что ты своя.' },
       { emotion: 'sly', text: 'Начнём с разведки. Открывай сетевую карту.' },
     ],
   },
   {
     id: 'recon',
     mode: 'free',
-    unlockTabs: ['map', 'builder', 'decrypt', 'telegram'],
+    setup: onDesktop(['geranka']),
     onEnter: ({ pulseTab }) => pulseTab('map'),
     waitFor: 'tab:open:map',
   },
+]);
 
-  // ---------- Глава 1, часть A: сетевая карта ----------
+const chapter1A = chapter('Глава 1A · сетевая карта', [
   // 1. Сеть игрока
   {
     id: 'map-local',
     mode: 'free',
-    tab: 'map',
-    map: { layer: 'local', go: 'internet' },
+    setup: onMap({ layer: 'local', go: 'internet' }),
     onEnter: say('normal', 'Это твоя сеть. Нам нужен выход наружу — жми на интернет.'),
     waitFor: 'map:go:internet',
   },
@@ -86,8 +174,7 @@ export const story = [
   {
     id: 'map-gme',
     mode: 'script',
-    tab: 'map',
-    map: { layer: 'gme', go: null },
+    setup: onMap({ layer: 'gme' }),
     lines: [
       { emotion: 'sly', anchor: 'center', text: 'Тут сеснея искать замучаешься. Я возьму на себя.' },
     ],
@@ -96,16 +183,15 @@ export const story = [
   {
     id: 'map-breach',
     mode: 'free',
-    tab: 'map',
-    onEnter: ({ emit }) => emit('map:play:breach'),
+    setup: onMap({ layer: 'gme' }),
+    onEnter: play('map:play:breach'),
     waitFor: 'map:breach:done',
   },
   // 4. Узел, за которым прячется сеть сеснея
   {
     id: 'map-node',
     mode: 'script',
-    tab: 'map',
-    map: { layer: 'node', scan: 'ready' },
+    setup: onMap({ layer: 'node', scan: 'ready' }),
     lines: [
       { emotion: 'shock', text: 'Кажется, сесней скрыл весь местный узел.' },
       { emotion: 'sly', spotlight: '#map-scan', anchor: '#map-scan', placement: 'top', text: 'Надо просканировать сеть.' },
@@ -116,25 +202,22 @@ export const story = [
   {
     id: 'map-scan',
     mode: 'free',
-    tab: 'map',
-    map: { scan: 'running' },
-    onEnter: ({ emit }) => emit('map:play:scan'),
+    setup: onMap({ layer: 'node', scan: 'running' }),
+    onEnter: play('map:play:scan'),
     waitFor: 'map:scan:done',
   },
   // 6. Скрытый узел: отказ → взлом → вход
   {
     id: 'map-hidden',
     mode: 'free',
-    tab: 'map',
-    map: { scan: 'done' },
+    setup: onMap({ layer: 'node', scan: 'done' }),
     onEnter: say('sly', 'Это точно он.'),
     waitFor: 'map:denied:hidden',
   },
   {
     id: 'map-denied',
     mode: 'script',
-    tab: 'map',
-    map: { select: 'hidden' },
+    setup: onMap({ layer: 'node', scan: 'done', select: 'hidden' }),
     lines: [
       { emotion: 'angry', spotlight: '[data-card="node:hidden"]', text: 'Да заколебал, подожди.' },
     ],
@@ -142,16 +225,14 @@ export const story = [
   {
     id: 'map-crack',
     mode: 'free',
-    tab: 'map',
-    map: { select: 'hidden' },
-    onEnter: ({ emit }) => emit('map:play:crack'),
+    setup: onMap({ layer: 'node', scan: 'done', select: 'hidden' }),
+    onEnter: play('map:play:crack'),
     waitFor: 'map:crack:done',
   },
   {
     id: 'map-enter',
     mode: 'free',
-    tab: 'map',
-    map: { cracked: true, go: 'hidden', select: 'hidden' },
+    setup: onMap({ layer: 'node', scan: 'done', cracked: true, go: 'hidden', select: 'hidden' }),
     onEnter: say('happy', 'Защита упала. Заходи.'),
     waitFor: 'map:go:hidden',
   },
@@ -159,8 +240,7 @@ export const story = [
   {
     id: 'map-sensei',
     mode: 'free',
-    tab: 'map',
-    map: { layer: 'sensei', go: null },
+    setup: onMap({ layer: 'sensei', scan: 'done', cracked: true }),
     onEnter: say('sly', 'Вот он, голубчик. Начнём со станции.'),
     waitFor: 'map:open:station',
   },
@@ -168,11 +248,12 @@ export const story = [
   {
     id: 'map-station',
     mode: 'free',
-    tab: 'map',
-    map: { select: 'station' },
+    setup: onMap({ layer: 'sensei', scan: 'done', cracked: true, select: 'station' }),
     waitFor: 'station:hacked',
   },
-];
+]);
+
+export const story = [...intro, ...tour, ...chapter1A];
 
 // Реакции на события в режиме comment. Значение — реплика или массив (берётся случайная).
 // step — реакция только на этом шаге; без step — всегда.

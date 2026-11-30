@@ -19,6 +19,15 @@ export function saveState(patch) {
   }
 }
 
+// Стирает прогресс, но не настройки (звук)
+export function clearProgress() {
+  try {
+    localStorage.removeItem(SAVE_KEY);
+  } catch {
+    // стирать нечего
+  }
+}
+
 // ?reset стирает прогресс и открывает страницу заново уже без параметра,
 // чтобы F5 не сбрасывал снова. Возвращает true, если идёт перезагрузка.
 export function handleReset() {

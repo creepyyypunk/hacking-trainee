@@ -12,7 +12,7 @@
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--r-window);
-  animation: card-in .4s ease-out;
+  animation: card-in calc(.4s * var(--time)) ease-out;
 }
 @keyframes card-in { from { opacity: 0; transform: translateY(10px); } }
 
@@ -51,7 +51,7 @@
 }
 
 /* Статус с animated: «дыхание» текста */
-.status-breath { animation: status-breath 1.6s ease-in-out infinite; }
+.status-breath { animation: status-breath calc(1.6s * var(--time)) ease-in-out infinite; }
 @keyframes status-breath {
   0%, 100% { opacity: 1; }
   50% { opacity: .6; }
@@ -60,7 +60,7 @@
 /* Многоточие: три точки всегда на своих местах, JS (boot.js) переключает только .is-on.
    Ширина фиксирована — три моно-точки по 0.6em. */
 .dots-js { display: inline-block; width: 1.8em; text-align: left; }
-.dots-js > span { opacity: 0; transition: opacity .12s; }
+.dots-js > span { opacity: 0; transition: opacity calc(.12s * var(--time)); }
 .dots-js > span.is-on { opacity: 1; }
 
 /* Три точки перед «access granted» */
@@ -71,7 +71,7 @@
   background: var(--accent);
   border-radius: 50%;
   opacity: 0;
-  transition: opacity .25s;
+  transition: opacity calc(.25s * var(--time));
 }
 .intro-dots i.is-on { opacity: 1; }
 
@@ -144,7 +144,7 @@
   opacity: 0;
   filter: blur(4px);
   transform: translateY(var(--y));
-  transition: transform .22s ease-out, opacity .22s ease-out, filter .22s ease-out;
+  transition: transform calc(.22s * var(--time)) ease-out, opacity calc(.22s * var(--time)) ease-out, filter calc(.22s * var(--time)) ease-out;
 }
 .log-line[data-slot] { opacity: .9; filter: blur(0); }
 .log-line[data-slot="0"] { --y: 92px; }

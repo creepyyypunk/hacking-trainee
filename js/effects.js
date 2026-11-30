@@ -1,6 +1,16 @@
 // JS-часть эффектов. Стили — в css/effects.css.
 
-export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+import { animate, finished, loop, now, wait } from './clock.js';
+
+// Классы, которые эффекты вешают на время: после прыжка они не должны остаться
+const TEMPORARY = ['is-glitching', 'crt-on', 'scanlines', 'scanlines-fade', 'is-slamming'];
+
+export function reset() {
+  for (const name of TEMPORARY) {
+    document.querySelectorAll(`.${name}`).forEach((el) => el.classList.remove(name));
+  }
+  document.querySelectorAll('.tear').forEach((el) => el.remove());
+}
 
 // 1. Глитч. У элемента должен быть класс .glitch и data-text.
 export async function glitch(el, ms = 800) {
@@ -17,34 +27,33 @@ const randomGlyph = () => GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
 export function decryptText(el, text, ms = 1400) {
   el.classList.add('decrypt');
   const chars = [...text];
-  const start = performance.now();
+  const start = now();
   const run = (decryptRuns.get(el) ?? 0) + 1;
-  let lastDraw = 0;
+  let lastDraw = -Infinity;
   decryptRuns.set(el, run);
 
   return new Promise((resolve) => {
-    function frame(now) {
+    loop((time) => {
       if (decryptRuns.get(el) !== run) {
         resolve();
-        return;
+        return false;
       }
-      const progress = Math.min(1, (now - start) / ms);
+      const progress = Math.min(1, (time - start) / ms);
       if (progress === 1) {
         el.textContent = text;
         resolve();
-        return;
+        return false;
       }
       // Шум меняем ~25 раз в секунду: чаще глаз всё равно не читает
-      if (now - lastDraw > 40) {
-        lastDraw = now;
+      if (time - lastDraw > 40) {
+        lastDraw = time;
         const opened = Math.floor(progress * chars.length);
         el.textContent = chars
           .map((ch, i) => (i < opened || ch === ' ' ? ch : randomGlyph()))
           .join('');
       }
-      requestAnimationFrame(frame);
-    }
-    requestAnimationFrame(frame);
+      return true;
+    });
   });
 }
 
@@ -85,8 +94,8 @@ export async function tearScreen(screen, showNext, ms = 1000) {
     { offset: 1, transform: `translate(${5 * dir}%, ${-115 * dir}%) rotate(${-4 * dir}deg)` },
   ];
   const options = { duration: ms, fill: 'forwards' };
-  top.animate(fly(1), options);
-  bottom.animate(fly(-1), options);
+  animate(top, fly(1), options);
+  animate(bottom, fly(-1), options);
 
   await wait(ms);
   layer.remove();
@@ -138,12 +147,12 @@ export async function stamp(el, textEl) {
 // ---------- Вспомогательные анимации ----------
 
 export function fadeIn(el, ms) {
-  return el.animate({ opacity: [0, 1] }, { duration: ms, easing: 'ease-out' }).finished;
+  return finished(animate(el, { opacity: [0, 1] }, { duration: ms, easing: 'ease-out' }));
 }
 
 // Остаётся невидимым: прячь элемент через hidden после завершения
 export function fadeOut(el, ms) {
-  return el.animate({ opacity: [1, 0] }, { duration: ms, easing: 'ease-in', fill: 'forwards' }).finished;
+  return finished(animate(el, { opacity: [1, 0] }, { duration: ms, easing: 'ease-in', fill: 'forwards' }));
 }
 
 // Плавно переводит элемент в новое состояние: change() меняет классы/содержимое,
@@ -152,7 +161,7 @@ export function morph(el, change, ms) {
   const before = boxState(el);
   change();
   const after = boxState(el);
-  return el.animate([before, after], { duration: ms, easing: 'cubic-bezier(.65, 0, .2, 1)' }).finished;
+  return finished(animate(el, [before, after], { duration: ms, easing: 'cubic-bezier(.65, 0, .2, 1)' }));
 }
 
 function boxState(el) {
@@ -172,7 +181,8 @@ const shakes = new WeakMap();
 export function shake(el, px = 8, ms = 380) {
   shakes.get(el)?.cancel();
   const steps = [0, -1, 1, -0.75, 0.75, -0.4, 0.4, 0];
-  const animation = el.animate(
+  const animation = animate(
+    el,
     steps.map((k) => ({ transform: `translateX(${k * px}px)` })),
     { duration: ms, easing: 'ease-out' },
   );

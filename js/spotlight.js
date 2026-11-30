@@ -11,6 +11,13 @@ export function showSpotlight(selector) {
   place();
 }
 
+// Как до первого показа
+export function resetSpotlight() {
+  target = null;
+  hole().removeAttribute('style');
+  hole().classList.add('is-empty');
+}
+
 function place() {
   const el = hole();
   el.classList.toggle('is-empty', !target);

@@ -35,7 +35,7 @@
   border-radius: 50%;
   background: conic-gradient(transparent 0 72%, rgb(124 224 195 / .10) 100%);
   will-change: transform;
-  animation: radar-spin 14s linear infinite;
+  animation: radar-spin calc(14s * var(--time)) linear infinite;
 }
 @keyframes radar-spin { to { transform: rotate(360deg); } }
 
@@ -48,7 +48,7 @@
   border-radius: 50%;
   opacity: 0;
 }
-.map.is-scanning .radar::after { animation: scan-wave 1.6s ease-out infinite; }
+.map.is-scanning .radar::after { animation: scan-wave calc(1.6s * var(--time)) ease-out infinite; }
 @keyframes scan-wave {
   from { opacity: .5; transform: scale(.05); }
   to   { opacity: 0; transform: scale(1.25); }
@@ -58,7 +58,7 @@
 .map-links line {
   stroke: var(--line);
   stroke-width: 1;
-  animation: map-appear .5s ease-out var(--delay, 0ms) backwards;
+  animation: map-appear calc(.5s * var(--time)) ease-out calc(var(--delay, 0ms) * var(--time)) backwards;
 }
 @keyframes map-appear { from { opacity: 0; } }
 
@@ -82,7 +82,7 @@
   touch-action: none;
   user-select: none;
   will-change: transform;
-  animation: map-appear .5s ease-out var(--delay, 0ms) backwards;
+  animation: map-appear calc(.5s * var(--time)) ease-out calc(var(--delay, 0ms) * var(--time)) backwards;
 }
 .map-node > span { cursor: grab; pointer-events: auto; }
 .map-node.is-dragging { z-index: 1; }
@@ -96,7 +96,7 @@
   background: var(--panel-2);
   border: 1px solid var(--border);
   border-radius: 14px;
-  transition: border-color .15s, color .15s;
+  transition: border-color calc(.15s * var(--time)), color calc(.15s * var(--time));
 }
 .map-node.is-transit .node-tile { border-radius: 50%; }
 .node-icon {
@@ -130,7 +130,7 @@
   background: radial-gradient(circle, transparent 55%, rgb(242 160 123 / .10));
   border: 1px solid rgb(242 160 123 / .4);
   border-radius: 50%;
-  animation: shield-pulse 2.4s ease-in-out infinite;
+  animation: shield-pulse calc(2.4s * var(--time)) ease-in-out infinite;
 }
 @keyframes shield-pulse { 50% { opacity: .45; } }
 
@@ -161,7 +161,7 @@
   left: 0;
   box-shadow: 0 10px 30px rgb(0 0 0 / .45);
   pointer-events: auto;
-  animation: map-appear .18s ease-out;
+  animation: map-appear calc(.18s * var(--time)) ease-out;
 }
 .card[data-card^="node:"] { width: 268px; }
 
@@ -197,7 +197,7 @@
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: border-color .15s, color .15s;
+  transition: border-color calc(.15s * var(--time)), color calc(.15s * var(--time));
 }
 .node-action:hover, .node-action.is-go { border-color: var(--accent); color: var(--accent); }
 .node-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -212,12 +212,12 @@
   font-size: 13px;
 }
 .map-scan:disabled { border-color: var(--border); color: var(--dim); }
-.map-scan.is-ready { border-color: var(--accent); animation: scan-ready 1.8s ease-in-out infinite; }
+.map-scan.is-ready { border-color: var(--accent); animation: scan-ready calc(1.8s * var(--time)) ease-in-out infinite; }
 @keyframes scan-ready {
   50% { box-shadow: 0 0 16px rgb(124 224 195 / .4); color: var(--accent); }
 }
 
 /* Мега-проброс: вместо узлов — карта мира (рисует breach.js) */
-.radar, .map-graph, .map-cards, .map-scan, .cards-layer, .window-body.is-map > .card { transition: opacity .5s; }
+.radar, .map-graph, .map-cards, .map-scan, .cards-layer, .window-body.is-map > .card { transition: opacity calc(.5s * var(--time)); }
 .is-breach .radar, .is-breach .map-graph, .is-breach .map-cards, .is-breach .map-scan,
 .is-breach .cards-layer, .window-body.is-breach > .card { opacity: 0; }

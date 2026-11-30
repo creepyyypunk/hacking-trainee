@@ -8,7 +8,7 @@
   z-index: 30;
   overflow: hidden;
   cursor: pointer;
-  animation: layer-in .3s ease-out;
+  animation: layer-in calc(.3s * var(--time)) ease-out;
 }
 @keyframes layer-in { from { opacity: 0; } }
 
@@ -19,7 +19,7 @@
     inset 0 0 0 1px rgb(124 224 195 / .55),
     inset 0 0 14px rgb(124 224 195 / .18),
     0 0 0 9999px rgb(0 0 0 / .55);
-  transition: left .4s ease-in-out, top .4s ease-in-out, width .4s ease-in-out, height .4s ease-in-out;
+  transition: left calc(.4s * var(--time)) ease-in-out, top calc(.4s * var(--time)) ease-in-out, width calc(.4s * var(--time)) ease-in-out, height calc(.4s * var(--time)) ease-in-out;
 }
 .spotlight.is-empty { box-shadow: 0 0 0 9999px rgb(0 0 0 / .55); }
 
@@ -44,7 +44,7 @@
 .sandy-face.is-dragging { cursor: grabbing; }
 
 /* «Дыхание» на отдельном элементе — не мешает переездам и перетаскиванию */
-.sandy-float { display: block; animation: sandy-float 4s ease-in-out infinite; }
+.sandy-float { display: block; animation: sandy-float calc(4s * var(--time)) ease-in-out infinite; }
 @keyframes sandy-float {
   0%, 100% { transform: translateY(1.5px) rotate(-1.5deg); }
   50%      { transform: translateY(-2.5px) rotate(1.5deg); }
@@ -65,7 +65,7 @@
   shape-rendering: crispEdges;
   transform-box: fill-box;
   transform-origin: center;
-  animation: sandy-blink 5.2s linear infinite;
+  animation: sandy-blink calc(5.2s * var(--time)) linear infinite;
 }
 .sandy-root[data-emotion="angry"] .sandy-eyes { fill: var(--warn); }
 @keyframes sandy-blink {
@@ -74,8 +74,8 @@
 }
 
 /* Телепорт: рвётся на полосы и гаснет / собирается обратно */
-.sandy-face.is-glitch-out { animation: sandy-glitch .15s steps(1) both; }
-.sandy-face.is-glitch-in  { animation: sandy-glitch .2s steps(1) reverse both; }
+.sandy-face.is-glitch-out { animation: sandy-glitch calc(.15s * var(--time)) steps(1) both; }
+.sandy-face.is-glitch-in  { animation: sandy-glitch calc(.2s * var(--time)) steps(1) reverse both; }
 @keyframes sandy-glitch {
   0%   { opacity: 1; clip-path: inset(-6px); transform: none; }
   25%  { opacity: .9; clip-path: inset(10% -6px 45%); transform: translateX(7px) skewX(-14deg); }
@@ -112,7 +112,7 @@
   width: 7px;
   height: 1.05em;
   background: var(--accent);
-  animation: caret-blink .8s steps(1) infinite;
+  animation: caret-blink calc(.8s * var(--time)) steps(1) infinite;
 }
 @keyframes caret-blink { 50% { opacity: 0; } }
 
@@ -133,12 +133,12 @@
   font-weight: 500;
   cursor: pointer;
   pointer-events: auto;
-  transition: border-color .15s, color .15s;
+  transition: border-color calc(.15s * var(--time)), color calc(.15s * var(--time));
 }
 .choice-btn:hover { border-color: var(--accent); color: var(--accent); }
 .choice-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .choice-btn.is-runaway {
   position: relative;
   pointer-events: none;
-  transition: transform .16s ease-out;
+  transition: transform calc(.16s * var(--time)) ease-out;
 }

@@ -27,6 +27,10 @@
   --font: "Inter", system-ui, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", Consolas, monospace;
 
+  /* Множитель длительностей: отладчик ускоряет игру, уменьшая его (js/clock.js).
+     Любая длительность в CSS пишется через него: calc(.4s * var(--time)) */
+  --time: 1;
+
   color-scheme: dark;
 }
 
@@ -93,7 +97,7 @@ button, input { font: inherit; color: inherit; }
   outline: none;
   font-family: var(--mono);
   caret-color: var(--accent);
-  transition: border-color .15s;
+  transition: border-color calc(.15s * var(--time));
 }
 .input::placeholder { color: var(--dim); }
 .input:hover { border-color: var(--line); }
@@ -119,7 +123,7 @@ button, input { font: inherit; color: inherit; }
   border-radius: var(--r-btn);
   font-weight: 500;
   cursor: pointer;
-  transition: border-color .15s, color .15s;
+  transition: border-color calc(.15s * var(--time)), color calc(.15s * var(--time));
 }
 .btn:hover { border-color: var(--accent); color: var(--accent); }
 .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

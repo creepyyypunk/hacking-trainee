@@ -2,6 +2,7 @@
 // Сначала «чернила» (код, карта мира, путь) рисуются на отдельный canvas с прозрачным фоном,
 // потом он переносится на экран с разъездом RGB, рваными срезами, шумом и вспышками.
 
+import { animate, finished, loop, now } from '../clock.js';
 import { CODE_LINES, JUNK } from '../data/breach-code.js';
 import { LAND, WATER, WORLD_BOUNDS } from '../data/world.js';
 import { decryptText, glitch } from '../effects.js';
@@ -30,6 +31,13 @@ function makeCanvas(width, height) {
 }
 
 // ---------- Слой помех ----------
+
+let active = null; // идущий слой помех
+
+// Убирает слой, если сцену оборвали прыжком
+export function resetBreach() {
+  active?.dispose();
+}
 
 // intensity(t), dim(t) → 0…1; paint(ctx, t) — своё содержимое поверх кода.
 // done — время вышло; сам слой убирает remove().
@@ -183,8 +191,12 @@ function startFx({ ms, intensity, dim, flashes, codeAlpha, paint, onFrame }) {
   // Следим за FPS: кадры долгие — качество ниже
   let slowTotal = 0;
   let slowCount = 0;
+  let lastReal = performance.now();
 
-  function watchFps(dt) {
+  function watchFps() {
+    const real = performance.now(); // настоящее время: скорость игры на кадры не влияет
+    const dt = real - lastReal;
+    lastReal = real;
     if (dt > 250) return; // вкладка была в фоне
     slowTotal += dt;
     slowCount += 1;
@@ -198,37 +210,45 @@ function startFx({ ms, intensity, dim, flashes, codeAlpha, paint, onFrame }) {
   }
 
   const done = new Promise((resolve) => {
-    const start = performance.now();
+    const start = now();
     let last = start;
 
-    function frame(now) {
-      const t = Math.max(0, now - start);
-      const dt = Math.max(0, now - last);
-      last = now;
-      watchFps(dt);
+    loop((time) => {
+      const t = time - start;
+      const dt = time - last;
+      last = time;
+      watchFps();
       onFrame?.(t);
       const k = clamp01(intensity(t));
       if (!jerk || t >= jerk.until) newJerk(t, k);
       drawInk(t, Math.min(dt, 50), k);
       drawOut(t, k);
-      if (t < ms) {
-        requestAnimationFrame(frame);
-        return;
-      }
-      desktop.style.transform = '';
-      desktop.classList.remove('is-split');
+      if (t < ms) return true;
+      calm();
       resolve();
-    }
-    requestAnimationFrame(frame);
+      return false;
+    });
   });
+
+  function calm() {
+    desktop.style.transform = '';
+    desktop.classList.remove('is-split');
+  }
+
+  function dispose() {
+    calm();
+    window.removeEventListener('resize', resize);
+    layer.remove();
+    active = null;
+  }
+  active = { dispose };
 
   return {
     layer,
     done,
     async remove(fadeMs) {
-      await layer.animate({ opacity: [1, 0] }, { duration: fadeMs, easing: 'ease-out', fill: 'forwards' }).finished;
-      window.removeEventListener('resize', resize);
-      layer.remove();
+      await finished(animate(layer, { opacity: [1, 0] }, { duration: fadeMs, easing: 'ease-out', fill: 'forwards' }));
+      dispose();
     },
   };
 }

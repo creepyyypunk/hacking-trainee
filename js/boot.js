@@ -1,7 +1,8 @@
 // Загрузка: карточка входа → капсула → статусы и логи → раскрытие на весь экран.
 // Тексты и тайминги — в boot-config.js.
 
-import { decryptText, fadeIn, fadeOut, glitch, morph, wait } from './effects.js';
+import { after, animate, every, finished, now, wait } from './clock.js';
+import { decryptText, fadeIn, fadeOut, glitch, morph } from './effects.js';
 import { play } from './sound.js';
 import {
   DOTS_STEP_MS, LOG_FINAL, LOG_INTERVAL, LOGS, LOGS_PERSONAL, STATUSES, TEXTS, TIMING,
@@ -54,7 +55,7 @@ export async function runBoot() {
 
   for (const { ms, run } of steps) {
     passed += ms;
-    bar.style.transitionDuration = `${ms}ms`;
+    bar.style.transitionDuration = `calc(${ms}ms * var(--time))`;
     bar.style.transform = `scaleX(${passed / total})`;
     run();
     await wait(ms);
@@ -91,6 +92,20 @@ export async function runWelcome() {
   el.hidden = true;
 }
 
+// Всё как до загрузки: карточка входа, пустая капсула
+export function reset() {
+  stopDots();
+  current = null;
+  $('shell').classList.remove('is-capsule', 'is-full', 'is-off');
+  $('login-content').hidden = false;
+  $('capsule').hidden = true;
+  $('capsule').replaceChildren();
+  $('boot-under').hidden = true;
+  $('boot-logs').replaceChildren();
+  $('boot-progress').removeAttribute('style');
+  $('welcome').hidden = true;
+}
+
 // ---------- Капсула ----------
 
 async function collapseCard() {
@@ -119,14 +134,17 @@ function swapContent(next) {
   $('capsule').append(next);
 
   const options = { duration: 300, easing: 'ease-out' };
-  next.animate(
+  animate(
+    next,
     [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
     options,
   );
-  old?.animate(
+  if (!old) return;
+  finished(animate(
+    old,
     [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-10px)' }],
     { ...options, fill: 'forwards' },
-  ).finished.then(() => old.remove());
+  )).then(() => old.remove());
 }
 
 function node(className, html = '') {
@@ -159,22 +177,22 @@ function statusNode({ text, animated }) {
 }
 
 // Бегущее многоточие. Таймер всегда один: новый запуск сперва гасит старый.
-let dotsTimer = null;
+let stopDotsTimer = null;
 
 function startDots(el) {
   stopDots();
   const dots = [...el.children];
   let count = 0;
   dots.forEach((dot) => dot.classList.remove('is-on'));
-  dotsTimer = setInterval(() => {
+  stopDotsTimer = every(DOTS_STEP_MS, () => {
     count = (count + 1) % 4; // 0 → 1 → 2 → 3 → 0: загорается столько точек, какой шаг
     dots.forEach((dot, i) => dot.classList.toggle('is-on', i < count));
-  }, DOTS_STEP_MS);
+  });
 }
 
 function stopDots() {
-  clearInterval(dotsTimer);
-  dotsTimer = null;
+  stopDotsTimer?.();
+  stopDotsTimer = null;
 }
 
 // Точки: три быстрых мигания, потом гаснут
@@ -182,7 +200,7 @@ function showDots() {
   const dots = node('intro-dots', '<i></i><i></i><i></i>');
   swapContent(dots);
   for (const dot of dots.children) {
-    dot.animate({ opacity: [0, 1, 0] }, { duration: 220, iterations: 3 });
+    animate(dot, { opacity: [0, 1, 0] }, { duration: 220, iterations: 3 });
   }
 }
 
@@ -204,7 +222,8 @@ function showCheck() {
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M4 12.5 L10 18.5 L20 6.5"/></svg>',
   );
   swapContent(check);
-  check.querySelector('path').animate(
+  animate(
+    check.querySelector('path'),
     { strokeDashoffset: [1, 0] },
     { duration: TIMING.checkDraw, easing: 'ease-out' },
   );
@@ -223,7 +242,8 @@ function showSandy() {
   text.dataset.text = TEXTS.sandyHere;
   swapContent(sandy);
 
-  sandy.querySelector('.sandy-slot').animate(
+  animate(
+    sandy.querySelector('.sandy-slot'),
     [{ opacity: 0, transform: 'translateX(-28px)' }, { opacity: 1, transform: 'none' }],
     { duration: 350, easing: 'cubic-bezier(.2, .8, .2, 1)' },
   );
@@ -236,9 +256,9 @@ function showSandy() {
 const VISIBLE_LINES = 5;
 
 function createLogs(box) {
-  const startedAt = performance.now();
+  const startedAt = now();
   const lines = []; // элементы на экране, от новых к старым
-  let timer = null;
+  let stopTimer = null;
   let pool = [];
   let index = 0;
   let repeat = 0;
@@ -253,7 +273,7 @@ function createLogs(box) {
     const line = pool[index % pool.length];
     index += 1;
     push(format(line));
-    timer = setTimeout(next, LOG_INTERVAL.min + Math.random() * (LOG_INTERVAL.max - LOG_INTERVAL.min));
+    stopTimer = after(LOG_INTERVAL.min + Math.random() * (LOG_INTERVAL.max - LOG_INTERVAL.min), next);
   }
 
   function format(line) {
@@ -262,7 +282,7 @@ function createLogs(box) {
       .replace('{ms}', () => 1 + Math.floor(Math.random() * 99))
       .replace('{hex}', () => Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, '0'));
     if (text.startsWith('[')) return text;
-    const seconds = ((performance.now() - startedAt) / 1000).toFixed(6);
+    const seconds = ((now() - startedAt) / 1000).toFixed(6);
     return `[${seconds.padStart(11)}] ${text}`;
   }
 
@@ -293,7 +313,7 @@ function createLogs(box) {
       next();
     },
     finish(line) {
-      clearTimeout(timer);
+      stopTimer();
       push(line);
     },
   };

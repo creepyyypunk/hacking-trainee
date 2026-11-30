@@ -16,7 +16,7 @@
   inset: 0;
   background: radial-gradient(ellipse at center, transparent 45%, rgb(0 0 0 / .45));
   pointer-events: none;
-  animation: breach-in .5s ease-out;
+  animation: breach-in calc(.5s * var(--time)) ease-out;
 }
 @keyframes breach-in { from { opacity: 0; } }
 

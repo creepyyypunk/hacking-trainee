@@ -21,9 +21,9 @@
 .glitch::before { color: var(--accent); }
 .glitch::after  { color: var(--warn); }
 
-.glitch.is-glitching         { animation: glitch-base .36s steps(1) infinite; }
-.glitch.is-glitching::before { opacity: .85; animation: glitch-a .42s steps(1) infinite; }
-.glitch.is-glitching::after  { opacity: .85; animation: glitch-b .34s steps(1) infinite; }
+.glitch.is-glitching         { animation: glitch-base calc(.36s * var(--time)) steps(1) infinite; }
+.glitch.is-glitching::before { opacity: .85; animation: glitch-a calc(.42s * var(--time)) steps(1) infinite; }
+.glitch.is-glitching::after  { opacity: .85; animation: glitch-b calc(.34s * var(--time)) steps(1) infinite; }
 
 @keyframes glitch-base {
   0%, 100% { transform: none; }
@@ -52,7 +52,7 @@
 /* ---------- 3. CRT-включение ----------
    Точка → горизонтальная линия → весь экран. Вспышка — накладка ::after:
    дешевле, чем filter на весь экран. */
-.crt-on { animation: crt-open var(--crt-ms, 900ms) both; }
+.crt-on { animation: crt-open calc(var(--crt-ms, 900ms) * var(--time)) both; }
 
 .crt-on::after {
   content: "";
@@ -61,7 +61,7 @@
   z-index: 50;
   background: var(--text);
   pointer-events: none;
-  animation: crt-flash var(--crt-ms, 900ms) both;
+  animation: crt-flash calc(var(--crt-ms, 900ms) * var(--time)) both;
 }
 
 @keyframes crt-open {
@@ -104,7 +104,7 @@
   pointer-events: none;
   background: repeating-linear-gradient(to bottom, rgb(0 0 0 / .22) 0 1px, transparent 1px 3px);
 }
-.scanlines-fade::before { animation: scanlines-fade var(--scanlines-ms, 1600ms) ease-in both; }
+.scanlines-fade::before { animation: scanlines-fade calc(var(--scanlines-ms, 1600ms) * var(--time)) ease-in both; }
 @keyframes scanlines-fade { to { opacity: 0; } }
 
 /* ---------- 6. Штамп ----------
@@ -125,7 +125,7 @@
   white-space: nowrap;
 }
 .stamp .glitch::before { color: var(--text); } /* мятная копия на мятном тексте не видна */
-.stamp.is-slamming { animation: stamp-slam .26s cubic-bezier(.5, 0, .9, .4) both; }
+.stamp.is-slamming { animation: stamp-slam calc(.26s * var(--time)) cubic-bezier(.5, 0, .9, .4) both; }
 @keyframes stamp-slam {
   from { opacity: 0; transform: scale(2.8); }
   to   { opacity: 1; transform: none; }

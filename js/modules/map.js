@@ -1,16 +1,17 @@
 // Раздел «Сетевая карта»: окно, слои, карточки узлов и сцены (скан, проброс, взлом).
-// Что доступно по сюжету, решает сценарий — через setMap (поле map у шага story.js).
+// Что доступно по сюжету, решает сценарий — через applyState (state.map в setup шага story.js).
 
 import { emit, on } from '../bus.js';
 import { createLooseCard, flashCard, refreshCards, registerCards } from '../cards.js';
+import { wait } from '../clock.js';
 import { PLAYER_IP } from '../config.js';
 import { getNode, LAYERS } from '../data/nodes.js';
 import { freezeTabs, registerTab } from '../desktop.js';
-import { decryptText, fadeOut, glitch, shake, wait } from '../effects.js';
+import { decryptText, fadeOut, glitch, shake } from '../effects.js';
 import { MAP_TIMING as T } from '../map-config.js';
 import { play } from '../sound.js';
 import { mapTexts } from '../story.js';
-import { runBreach, runGlitch } from './breach.js';
+import { resetBreach, runBreach, runGlitch } from './breach.js';
 import { createGraph } from './map-graph.js';
 import { breakShield } from './shield.js';
 
@@ -18,13 +19,14 @@ import { breakShield } from './shield.js';
 const CARD = { width: 268, gap: 66, tile: 32, edge: 14 };
 const cardId = (id) => `node:${id}`;
 
-const state = {
+const DEFAULTS = {
   layer: 'local',
   go: null,       // узел, у которого доступно «Перейти»
   scan: 'off',    // off | ready | running | done
   cracked: false, // щит со скрытого узла снят
   select: null,   // узел с открытой карточкой
 };
+const state = { ...DEFAULTS };
 
 const found = new Set(); // узлы, уже найденные идущим сканированием
 let view = null;         // открытое окно карты
@@ -39,7 +41,24 @@ export function initMap() {
 
 // ---------- Состояние ----------
 
-export function setMap(patch) {
+export const getLayer = () => state.layer;
+
+// Окно карты закрывает desktop.reset — вместе с ним останавливается и граф
+export function reset() {
+  Object.assign(state, DEFAULTS);
+  found.clear();
+  resetBreach();
+  const desktop = document.getElementById('desktop-ui');
+  desktop.inert = false;
+  desktop.classList.remove('is-breach');
+}
+
+// map — правка состояния: чего в ней нет, остаётся как было
+export function applyState({ map }) {
+  if (Object.keys(map).length) setMap(map);
+}
+
+function setMap(patch) {
   const layerChanged = Boolean(patch.layer) && patch.layer !== state.layer;
   if (layerChanged) state.select = null;
   Object.assign(state, patch);

@@ -1,0 +1,86 @@
+/* Панель разработчика. Загружается только вместе с js/dev.js */
+
+.dev {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  width: 264px;
+  max-height: min(620px, 100vh - 16px);
+  overflow: hidden;
+  background: rgb(11 12 13 / .86);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 12px 36px rgb(0 0 0 / .5);
+  color: var(--text-2);
+  font: 400 11px/1.5 var(--mono);
+}
+
+.dev-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 6px 5px 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--accent);
+  letter-spacing: .12em;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.dev-head.is-dragging { cursor: grabbing; }
+
+.dev-body { min-height: 0; padding: 8px 10px 10px; overflow-y: auto; scrollbar-width: thin; }
+
+.dev h2, .dev h3 { margin: 0; font: inherit; }
+.dev h2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+  color: var(--accent);
+}
+.dev h3 { margin-top: 4px; color: var(--dim); }
+
+.dev button {
+  padding: 1px 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.dev button:hover { border-color: var(--accent); color: var(--accent); }
+.dev button:focus-visible { outline: 1px solid var(--accent); }
+.dev button:disabled { opacity: .4; pointer-events: none; }
+.dev button.is-on { border-color: var(--accent); color: var(--accent); }
+
+.dev-state { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; margin: 0; }
+.dev-state dt { color: var(--dim); }
+.dev-state dd { margin: 0; overflow-wrap: anywhere; }
+
+.dev-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.dev-row button { flex: 1 0 auto; }
+
+/* Список шагов прокручивается сам, чтобы панель не росла вместе со сценарием */
+.dev-steps { max-height: 170px; margin-top: 4px; overflow-y: auto; scrollbar-width: thin; }
+.dev-step { display: flex; align-items: center; justify-content: space-between; padding: 1px 4px 1px 8px; }
+.dev-step.is-current { color: var(--accent); }
+.dev-step.is-current span::after { content: " ●"; }
+
+.dev-log {
+  height: 96px;
+  margin: 6px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+}
+.dev-log time { color: var(--dim); }

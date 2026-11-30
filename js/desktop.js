@@ -64,13 +64,17 @@ export function openTab(id) {
 export function closeTab() {
   if (!openId) return;
   const id = openId;
+  removeWindow();
+  emit(`tab:close:${id}`);
+}
+
+function removeWindow() {
+  tabEl(openId).classList.remove('is-active');
   openId = null;
-  tabEl(id).classList.remove('is-active');
   unmount?.();
   unmount = null;
   $('workspace').querySelector('.window').remove();
   $('workspace-empty').hidden = false;
-  emit(`tab:close:${id}`);
 }
 
 function createWindow(id) {
@@ -96,7 +100,7 @@ function createWindow(id) {
 
 const toIds = (ids) => (ids === 'all' ? TABS.map((tab) => tab.id) : ids);
 
-export function lockTabs(ids) {
+function lockTabs(ids) {
   for (const id of toIds(ids)) {
     locked.add(id);
     if (openId === id) closeTab();
@@ -104,7 +108,7 @@ export function lockTabs(ids) {
   }
 }
 
-export function unlockTabs(ids) {
+function unlockTabs(ids) {
   for (const id of toIds(ids)) {
     locked.delete(id);
     tabEl(id).classList.remove('is-locked');
@@ -121,4 +125,25 @@ export function freezeTabs(frozen) {
 // Мягко пульсирует, пока её не откроют
 export function pulseTab(id) {
   tabEl(id).classList.add('is-pulsing');
+}
+
+// ---------- Прыжок по сценарию ----------
+
+// Окно закрыто (без событий), вкладки открыты и не пульсируют
+export function reset() {
+  if (openId) removeWindow();
+  freezeTabs(false);
+  unlockTabs('all');
+  for (const { id } of TABS) tabEl(id).classList.remove('is-pulsing');
+}
+
+// locked — все заблокированные вкладки; open — открыть раздел, null — закрыть, нет поля — не трогать
+export function applyState({ tabs: { locked: lockedIds, open } }) {
+  if (lockedIds) {
+    const closed = toIds(lockedIds);
+    unlockTabs(toIds('all').filter((id) => !closed.includes(id)));
+    lockTabs(closed);
+  }
+  if (open) openTab(open);
+  else if (open === null) closeTab();
 }

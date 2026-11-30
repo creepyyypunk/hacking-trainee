@@ -1,8 +1,9 @@
 // Сэнди: аватар с эмоциями, печать текста, режимы script и comment, выбор вариантов.
 
+import { animate, finished, loop, now, wait } from './clock.js';
 import { clampToScreen, makeDraggable } from './drag.js';
-import { fadeOut, wait } from './effects.js';
-import { showSpotlight } from './spotlight.js';
+import { fadeOut } from './effects.js';
+import { resetSpotlight, showSpotlight } from './spotlight.js';
 import { loadState, saveState } from './store.js';
 
 const CHAR_MS = 30;          // печать: мс на символ
@@ -26,15 +27,14 @@ let placement = null;      // anchor/placement текущей script-репли�
 let task = 0;              // номер текущей реплики: старые по нему понимают, что их заменили
 let moving = null;         // текущая анимация переезда
 let onAdvance = null;      // что сделает клик/Enter/пробел в script-режиме
+let stopChoice = null;     // снимает слушатели показанного выбора
 
 // ---------- Инициализация ----------
 
 export function initSandy() {
   root = $('sandy');
   body = $('sandy-body');
-  userPos = loadState().sandyPos ?? { x: 32, y: window.innerHeight - SIZE - 40 };
-  userPos = clampToScreen(userPos, { width: SIZE, height: SIZE });
-  setPos(userPos);
+  goHome();
   setEmotion('normal');
 
   const face = $('sandy-face');
@@ -65,6 +65,13 @@ export function initSandy() {
   });
 }
 
+// На место, куда её поставил пользователь
+function goHome() {
+  userPos = loadState().sandyPos ?? { x: 32, y: window.innerHeight - SIZE - 40 };
+  userPos = clampToScreen(userPos, { width: SIZE, height: SIZE });
+  setPos(userPos);
+}
+
 // Первое появление
 export async function showSandy() {
   if (!root.hidden) return;
@@ -74,6 +81,54 @@ export async function showSandy() {
 
 function advance() {
   if (scriptActive) onAdvance?.();
+}
+
+// ---------- Прыжок по сценарию и отладчик ----------
+
+// Молчит, спрятана, на своём месте. Незаконченная реплика уже никогда не завершится.
+export function reset() {
+  clearText();
+  stopChoice?.();
+  stopChoice = null;
+  $('sandy-choices').replaceChildren();
+  $('sandy-hint').hidden = true;
+  $('sandy-face').classList.remove('is-glitch-out', 'is-glitch-in');
+  $('script-layer').hidden = true;
+  $('desktop-ui').inert = false;
+  resetSpotlight();
+  scriptActive = false;
+  placement = null;
+  moving = null;
+  setEmotion('normal');
+  goHome();
+  root.hidden = true;
+}
+
+// Показывает её showSandy — с анимацией, уже после применения всего состояния
+export function applyState({ sandy }) {
+  if (!sandy) root.hidden = true;
+}
+
+// «Пропустить»: закончить реплику и пойти дальше; выбор — первый неубегающий вариант
+export function skipLine() {
+  if (!scriptActive) return false;
+  if (onAdvance) {
+    onAdvance();
+    return true;
+  }
+  const button = $('sandy-choices').querySelector('.choice-btn:not(.is-runaway)');
+  button?.click();
+  return Boolean(button);
+}
+
+// Меняется с каждой новой репликой
+export const getLineNumber = () => task;
+
+// off (не на экране) | script | comment | idle (молчит)
+export function getMode() {
+  if (!root.offsetParent) return 'off';
+  if (scriptActive) return 'script';
+  return body.hidden ? 'idle' : 'comment';
 }
 
 // ---------- Режим script ----------
@@ -149,7 +204,7 @@ export async function comment(line) {
 
   await wait(Math.max(COMMENT_MIN_MS, COMMENT_CHAR_MS * line.text.length));
   if (id !== task) return;
-  await fadeOut(body, 500).catch(() => {}); // новая реплика отменяет угасание
+  await fadeOut(body, 500); // новая реплика отменяет угасание
   if (id !== task) return;
   clearText();
   setEmotion('normal');
@@ -170,7 +225,7 @@ function typeLine(id) {
   const shown = $('sandy-shown');
   const rest = $('sandy-rest');
   const text = rest.textContent;
-  const start = performance.now();
+  const start = now();
   let skipped = false;
 
   resetBody();
@@ -180,20 +235,20 @@ function typeLine(id) {
   onAdvance = () => { skipped = true; };
 
   return new Promise((resolve) => {
-    function frame(now) {
-      if (id !== task) return resolve(); // реплику заменили
-      const count = skipped ? text.length : Math.min(text.length, Math.floor((now - start) / CHAR_MS));
+    loop((time) => {
+      if (id !== task) { // реплику заменили
+        resolve();
+        return false;
+      }
+      const count = skipped ? text.length : Math.min(text.length, Math.floor((time - start) / CHAR_MS));
       shown.textContent = text.slice(0, count);
       rest.textContent = text.slice(count);
-      if (count < text.length) {
-        requestAnimationFrame(frame);
-        return;
-      }
+      if (count < text.length) return true;
       body.classList.remove('is-typing');
       onAdvance = null;
       resolve();
-    }
-    requestAnimationFrame(frame);
+      return false;
+    });
   });
 }
 
@@ -241,6 +296,7 @@ async function choose(options) {
 function askOnce(items) {
   const box = $('sandy-choices');
   const stops = [];
+  stopChoice = () => stops.forEach((stop) => stop());
 
   return new Promise((resolve) => {
     for (const item of items) {
@@ -252,7 +308,7 @@ function askOnce(items) {
       button.className = 'choice-btn';
       button.textContent = item.text;
       button.addEventListener('click', () => {
-        stops.forEach((stop) => stop());
+        stopChoice();
         resolve(item);
       });
       slot.append(button);
@@ -361,11 +417,12 @@ async function moveTo(next) {
 
   const from = root.style.transform;
   setPos(next);
-  moving = root.animate(
+  moving = animate(
+    root,
     { transform: [from, root.style.transform] },
     { duration: MOVE_MS, easing: 'cubic-bezier(.4, 0, .2, 1)' },
   );
-  await moving.finished.catch(() => {}); // отменили перетаскиванием
+  await finished(moving); // доехала или отменили перетаскиванием
   moving = null;
 }
 
@@ -394,7 +451,9 @@ const EYES = {
   angry: [['#....', '###..', '#####', '.###.', '.....']],
 };
 
-function setEmotion(name = 'normal') {
+export const EMOTIONS = Object.keys(EYES);
+
+export function setEmotion(name = 'normal') {
   const [left, right = left.map((row) => [...row].reverse().join(''))] = EYES[name] ?? EYES.normal;
   $('sandy').dataset.emotion = name;
   $('sandy-eyes').innerHTML = eyeRects(left, 4) + eyeRects(right, 13);

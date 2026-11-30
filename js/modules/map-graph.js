@@ -1,6 +1,7 @@
 // Граф сетевой карты: узлы покачиваются, таскаются мышью и пружинят обратно,
 // линии следуют за ними каждый кадр.
 
+import { loop, now } from '../clock.js';
 import { GRAPH } from '../map-config.js';
 import { icon } from './icons.js';
 
@@ -75,7 +76,7 @@ export function createGraph(root, { onSelect, onFrame }) {
       node.moved = false;
     });
     root.append(el);
-    place(node, performance.now());
+    place(node, now());
     return el;
   }
 
@@ -144,10 +145,10 @@ export function createGraph(root, { onSelect, onFrame }) {
     }
   }
 
-  function place(node, now) {
+  function place(node, time) {
     const [sx, sy] = node.sway;
-    node.pos.x = node.home.x + node.off.x + Math.sin(now * sx.speed + sx.phase) * sx.px;
-    node.pos.y = node.home.y + node.off.y + Math.sin(now * sy.speed + sy.phase) * sy.px;
+    node.pos.x = node.home.x + node.off.x + Math.sin(time * sx.speed + sx.phase) * sx.px;
+    node.pos.y = node.home.y + node.off.y + Math.sin(time * sy.speed + sy.phase) * sy.px;
     node.el.style.transform = `translate(${node.pos.x.toFixed(2)}px, ${node.pos.y.toFixed(2)}px)`;
   }
 
@@ -165,20 +166,17 @@ export function createGraph(root, { onSelect, onFrame }) {
     line.setAttribute('y2', b.pos.y - uy);
   }
 
-  let last = performance.now();
-  let frameId = requestAnimationFrame(frame);
-
-  function frame(now) {
-    const dt = Math.min(0.033, Math.max(0, now - last) / 1000);
-    last = now;
+  let last = now();
+  const stop = loop((time) => {
+    const dt = Math.min(0.033, Math.max(0, time - last) / 1000);
+    last = time;
     nodes.forEach((node) => {
       spring(node, dt);
-      place(node, now);
+      place(node, time);
     });
     links.forEach(placeLink);
     onFrame?.();
-    frameId = requestAnimationFrame(frame);
-  }
+  }, { background: true });
 
   return {
     clear,
@@ -194,7 +192,7 @@ export function createGraph(root, { onSelect, onFrame }) {
     },
     size: () => size,
     destroy() {
-      cancelAnimationFrame(frameId);
+      stop();
       observer.disconnect();
     },
   };
