@@ -6,6 +6,7 @@ import { initDesktop } from './desktop.js';
 import { crtOn } from './effects.js';
 import { prepareStory, startStory } from './engine.js';
 import { runLogin } from './login.js';
+import { initMap } from './modules/map.js';
 import { initSandy } from './sandy.js';
 import { handleReset, loadState, saveState } from './store.js';
 
@@ -40,6 +41,7 @@ async function playWelcomeBack() {
 
 async function start() {
   initDesktop();
+  initMap(); // до initCards: карточки узлов восстанавливаются вместе с остальными
   initCards();
   initSandy();
   const jumped = prepareStory(); // ?step=<id> — сразу на главный экран

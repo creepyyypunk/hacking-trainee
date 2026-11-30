@@ -1,0 +1,223 @@
+/* Сетевая карта: фон, узлы, связи, карточки узлов, щит */
+
+.window-body.is-map { overflow: hidden; }
+.window-title.is-plain { letter-spacing: .04em; text-transform: none; }
+
+.map, .map-bg, .map-graph, .map-links { position: absolute; inset: 0; }
+.map-links { width: 100%; height: 100%; pointer-events: none; }
+
+/* Справка лежит в левом верхнем углу поверх карты */
+.window-body.is-map > .card { z-index: 1; }
+
+/* ---------- Фон: сетка и радар ---------- */
+.map-bg {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / .022) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / .022) 1px, transparent 1px);
+  background-position: center;
+  background-size: 44px 44px;
+}
+.radar {
+  position: relative;
+  height: min(88%, 720px);
+  aspect-ratio: 1;
+  border: 1px solid rgb(124 224 195 / .07);
+  border-radius: 50%;
+  background: repeating-radial-gradient(circle closest-side, transparent 0 24.6%, rgb(124 224 195 / .06) 24.8% 25%);
+}
+.radar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(transparent 0 72%, rgb(124 224 195 / .10) 100%);
+  will-change: transform;
+  animation: radar-spin 14s linear infinite;
+}
+@keyframes radar-spin { to { transform: rotate(360deg); } }
+
+/* Скан: расходящаяся волна */
+.radar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  opacity: 0;
+}
+.map.is-scanning .radar::after { animation: scan-wave 1.6s ease-out infinite; }
+@keyframes scan-wave {
+  from { opacity: .5; transform: scale(.05); }
+  to   { opacity: 0; transform: scale(1.25); }
+}
+
+/* ---------- Связи ---------- */
+.map-links line {
+  stroke: var(--line);
+  stroke-width: 1;
+  animation: map-appear .5s ease-out var(--delay, 0ms) backwards;
+}
+@keyframes map-appear { from { opacity: 0; } }
+
+/* ---------- Узлы ---------- */
+/* Точка отсчёта — центр плитки; двигает узел transform из map-graph.js.
+   Сама кнопка шире плитки, поэтому мышь ловит только её содержимое. */
+.map-node {
+  position: absolute;
+  top: -26px;
+  left: -75px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 150px;
+  padding: 0;
+  background: none;
+  border: 0;
+  outline: none;
+  color: var(--text-2);
+  pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  will-change: transform;
+  animation: map-appear .5s ease-out var(--delay, 0ms) backwards;
+}
+.map-node > span { cursor: grab; pointer-events: auto; }
+.map-node.is-dragging { z-index: 1; }
+.map-node.is-dragging > span { cursor: grabbing; }
+
+.node-tile {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  transition: border-color .15s, color .15s;
+}
+.map-node.is-transit .node-tile { border-radius: 50%; }
+.node-icon {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Тень цвета фона разрывает линию под подписью */
+.node-name, .node-ip { text-shadow: 0 0 3px var(--sheet), 0 0 5px var(--sheet), 0 0 7px var(--sheet); }
+.node-name { margin-top: 7px; font-size: 12px; line-height: 1.35; white-space: nowrap; }
+.node-ip { color: var(--dim); font: 400 10px/1.5 var(--mono); white-space: pre; }
+
+.map-node:hover .node-tile { border-color: var(--dim); color: var(--text); }
+.map-node:focus-visible .node-tile { outline: 2px solid var(--accent); outline-offset: 2px; }
+.map-node.is-me .node-tile { color: var(--accent); }
+.map-node.is-selected .node-tile { border-color: var(--accent); color: var(--accent); }
+
+/* ---------- Скрытый узел и щит ---------- */
+.map-node.is-shielded, .map-node.is-shielded .node-ip, .map-node.is-shielded .node-tile { color: var(--warn); }
+.map-node.is-shielded::before {
+  content: "";
+  position: absolute;
+  top: -28px;
+  left: 21px;
+  width: 108px;
+  height: 108px;
+  background: radial-gradient(circle, transparent 55%, rgb(242 160 123 / .10));
+  border: 1px solid rgb(242 160 123 / .4);
+  border-radius: 50%;
+  animation: shield-pulse 2.4s ease-in-out infinite;
+}
+@keyframes shield-pulse { 50% { opacity: .45; } }
+
+.shield {
+  position: absolute;
+  top: -124px;
+  left: -75px;
+  width: 300px;
+  height: 300px;
+  overflow: visible;
+  pointer-events: none;
+}
+.shield polygon {
+  fill: var(--warn);
+  fill-opacity: .04;
+  stroke: #FFD9C7;
+  stroke-width: 1;
+  stroke-opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* ---------- Карточка узла ---------- */
+.map-cards { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.card.is-loose {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-shadow: 0 10px 30px rgb(0 0 0 / .45);
+  pointer-events: auto;
+  animation: map-appear .18s ease-out;
+}
+.card[data-card^="node:"] { width: 268px; }
+
+.node-card { padding: 0 14px 14px; }
+.node-config {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font: 400 11px/1.45 var(--mono);
+}
+.node-config dt { color: var(--dim); }
+.node-config dd { margin: 0; color: var(--text-2); overflow-wrap: anywhere; }
+
+.node-denied {
+  margin-bottom: 10px;
+  padding: 7px 10px;
+  border: 1px solid rgb(242 160 123 / .45);
+  border-radius: 8px;
+  color: var(--warn);
+  font: 500 12px/1.4 var(--mono);
+  letter-spacing: .06em;
+  text-align: center;
+}
+
+.node-action {
+  width: 100%;
+  height: 34px;
+  margin-top: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-btn);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color .15s, color .15s;
+}
+.node-action:hover, .node-action.is-go { border-color: var(--accent); color: var(--accent); }
+.node-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.node-action:disabled { opacity: .5; cursor: default; }
+
+/* ---------- Кнопка скана ---------- */
+.map-scan {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  height: 38px;
+  font-size: 13px;
+}
+.map-scan:disabled { border-color: var(--border); color: var(--dim); }
+.map-scan.is-ready { border-color: var(--accent); animation: scan-ready 1.8s ease-in-out infinite; }
+@keyframes scan-ready {
+  50% { box-shadow: 0 0 16px rgb(124 224 195 / .4); color: var(--accent); }
+}
+
+/* Мега-проброс: вместо узлов — карта мира (рисует breach.js) */
+.radar, .map-graph, .map-cards, .map-scan, .cards-layer, .window-body.is-map > .card { transition: opacity .5s; }
+.is-breach .radar, .is-breach .map-graph, .is-breach .map-cards, .is-breach .map-scan,
+.is-breach .cards-layer, .window-body.is-breach > .card { opacity: 0; }

@@ -7,7 +7,14 @@ import { APP_TITLE, PLAYER_IP, TABS } from './config.js';
 const LOCK_ICON = `<svg class="tab-lock" viewBox="0 0 12 14" aria-hidden="true"><path d="M3.5 6V4a2.5 2.5 0 0 1 5 0v2"/><rect x="1.5" y="6" width="9" height="7" rx="1.5"/></svg>`;
 
 const locked = new Set();
+const mounts = new Map(); // раздел → функция, которая наполняет его окно
 let openId = null;
+let unmount = null;
+
+// mount({ body, titleEl, infoEl }) наполняет окно и возвращает функцию, которую вызовут при закрытии
+export function registerTab(id, mount) {
+  mounts.set(id, mount);
+}
 
 const $ = (id) => document.getElementById(id);
 const tabEl = (id) => $(`tab-${id}`);
@@ -43,7 +50,14 @@ export function openTab(id) {
   tabEl(id).classList.add('is-active');
   tabEl(id).classList.remove('is-pulsing');
   $('workspace-empty').hidden = true;
-  $('workspace').append(createWindow(id));
+  const el = createWindow(id);
+  $('workspace').append(el);
+  // Наполняем уже вставленное окно: модулю нужны его размеры
+  unmount = mounts.get(id)?.({
+    body: el.querySelector('.window-body'),
+    titleEl: el.querySelector('.window-title'),
+    infoEl: el.querySelector('.window-info'),
+  });
   emit(`tab:open:${id}`);
 }
 
@@ -52,6 +66,8 @@ export function closeTab() {
   const id = openId;
   openId = null;
   tabEl(id).classList.remove('is-active');
+  unmount?.();
+  unmount = null;
   $('workspace').querySelector('.window').remove();
   $('workspace-empty').hidden = false;
   emit(`tab:close:${id}`);
@@ -65,10 +81,11 @@ function createWindow(id) {
   el.innerHTML = `
     <header class="window-head">
       <h2 class="window-title">${title}</h2>
+      <span class="window-info"></span>
       <button class="icon-btn" type="button" aria-label="Закрыть">✕</button>
     </header>
     <div class="window-body">
-      <p class="window-stub">раздел ещё не подключён</p>
+      ${mounts.has(id) ? '' : '<p class="window-stub">раздел ещё не подключён</p>'}
     </div>`;
   el.querySelector('.icon-btn').addEventListener('click', closeTab);
   el.querySelector('.window-body').append(...createTabCards(id));
@@ -92,6 +109,13 @@ export function unlockTabs(ids) {
     locked.delete(id);
     tabEl(id).classList.remove('is-locked');
   }
+}
+
+// Во время сцен: вкладки и закрытие окна недоступны
+export function freezeTabs(frozen) {
+  document.querySelector('.topbar').inert = frozen;
+  const head = document.querySelector('.window-head');
+  if (head) head.inert = frozen;
 }
 
 // Мягко пульсирует, пока её не откроют

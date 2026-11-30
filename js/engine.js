@@ -1,7 +1,8 @@
 // Движок сценария: идёт по шагам story.js, показывает комментарии на события.
 
 import { emit, on, once } from './bus.js';
-import { lockTabs, pulseTab, unlockTabs } from './desktop.js';
+import { lockTabs, openTab, pulseTab, unlockTabs } from './desktop.js';
+import { setMap } from './modules/map.js';
 import { beginScript, comment, endScript, sayScript, showSandy } from './sandy.js';
 import { loadState, saveState } from './store.js';
 import { comments, story } from './story.js';
@@ -17,7 +18,7 @@ const api = { pulseTab, comment, emit };
 
 // ---------- Запуск ----------
 
-// Выбирает, с какого шага начать, и восстанавливает замки вкладок.
+// Выбирает, с какого шага начать, и восстанавливает замки вкладок и состояние карты.
 // Возвращает true, если сработал прыжок ?step=<id>.
 export function prepareStory() {
   const jump = new URLSearchParams(location.search).get('step');
@@ -27,8 +28,8 @@ export function prepareStory() {
   }
 
   startIndex = jumpIndex >= 0 ? jumpIndex : savedIndex();
-  // Замки зависят от всех пройденных шагов, поэтому проигрываем их по порядку
-  story.slice(0, startIndex + 1).forEach(applyLocks);
+  // Они зависят от всех пройденных шагов, поэтому проигрываем их по порядку
+  story.slice(0, startIndex + 1).forEach(applyState);
   return jumpIndex >= 0;
 }
 
@@ -53,9 +54,10 @@ export async function startStory() {
 async function runStep(step, nextStep) {
   current = step;
   saveState({ step: step.id, stepDone: false });
-  applyLocks(step);
+  applyState(step);
   // Подписываемся заранее: событие может случиться, пока идут реплики
   const awaited = step.waitFor ? once(step.waitFor) : null;
+  if (step.tab) openTab(step.tab);
   step.onEnter?.(api);
 
   const lines = step.lines ?? [];
@@ -81,9 +83,10 @@ async function runStep(step, nextStep) {
   emit(`step:done:${step.id}`);
 }
 
-function applyLocks(step) {
+function applyState(step) {
   if (step.lockTabs) lockTabs(step.lockTabs);
   if (step.unlockTabs) unlockTabs(step.unlockTabs);
+  if (step.map) setMap(step.map);
 }
 
 function takeHint() {
@@ -108,9 +111,13 @@ on('*', (name) => {
   }
 });
 
+const lastLines = new Map(); // ключ → прошлая реплика: подряд одну и ту же не повторяем
+
 function findComment(name) {
-  const found = comments[name] ?? comments[name.replace(/[^:]+$/, '*')];
-  if (!found) return null;
-  const fitting = [found].flat().filter((line) => !line.step || line.step === current?.id);
-  return fitting[Math.floor(Math.random() * fitting.length)];
+  const key = name in comments ? name : name.replace(/[^:]+$/, '*');
+  let fitting = [comments[key] ?? []].flat().filter((line) => !line.step || line.step === current?.id);
+  if (fitting.length > 1) fitting = fitting.filter((line) => line !== lastLines.get(key));
+  const line = fitting[Math.floor(Math.random() * fitting.length)];
+  if (line) lastLines.set(key, line);
+  return line;
 }

@@ -11,16 +11,23 @@ export async function glitch(el, ms = 800) {
 
 // 2. Расшифровка: случайные символы слева направо превращаются в текст.
 const GLYPHS = 'АБВГДЖЗИКЛПФЦЧШЭЮЯ0123456789#$%&*<>/\\{}[]=+';
+const decryptRuns = new WeakMap(); // элемент → номер запуска: новый отменяет прошлый
 const randomGlyph = () => GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
 
 export function decryptText(el, text, ms = 1400) {
   el.classList.add('decrypt');
   const chars = [...text];
   const start = performance.now();
+  const run = (decryptRuns.get(el) ?? 0) + 1;
   let lastDraw = 0;
+  decryptRuns.set(el, run);
 
   return new Promise((resolve) => {
     function frame(now) {
+      if (decryptRuns.get(el) !== run) {
+        resolve();
+        return;
+      }
       const progress = Math.min(1, (now - start) / ms);
       if (progress === 1) {
         el.textContent = text;

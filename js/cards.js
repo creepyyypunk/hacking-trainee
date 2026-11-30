@@ -1,5 +1,6 @@
-// Открепляемые карточки-справки. Карточка лежит в окне раздела; булавка делает её
-// плавающей поверх всех вкладок. Тексты — в help-cards.js.
+// Открепляемые карточки. Карточка лежит в окне раздела; булавка делает её плавающей
+// поверх всех вкладок. Справки — из help-cards.js (id без префикса), остальные виды
+// регистрируют модули: id «<вид>:<ключ>», например node:router.
 
 import { emit } from './bus.js';
 import { clampToScreen, makeDraggable } from './drag.js';
@@ -11,13 +12,34 @@ const MAX_FLOATING = 3;
 const PIN_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2h4l-.5 4.5L12 9H4l2.5-2.5zM8 9v5"/></svg>`;
 
 const floating = new Map(); // id → { el, pos }
+const sources = new Map();  // вид → (ключ) → { title, fill(body) }
 let layer = null;
+
+// Регистрировать до initCards, иначе сохранённые карточки этого вида не восстановятся
+export function registerCards(kind, getContent) {
+  sources.set(kind, getContent);
+}
+
+function getContent(id) {
+  const [kind, key] = id.split(':');
+  if (key) return sources.get(kind)?.(key) ?? null;
+
+  const help = HELP_CARDS[id];
+  return help && { title: help.title, fill: (body) => fillHelp(body, help.text) };
+}
+
+function fillHelp(body, text) {
+  const p = document.createElement('p');
+  p.className = 'card-text';
+  p.textContent = text;
+  body.append(p);
+}
 
 export function initCards() {
   layer = document.getElementById('cards-layer');
 
   for (const { id, x, y } of loadState().cards ?? []) {
-    if (HELP_CARDS[id] && floating.size < MAX_FLOATING) addFloating(id, { x, y });
+    if (getContent(id) && floating.size < MAX_FLOATING) addFloating(id, { x, y });
   }
 
   window.addEventListener('resize', () => {
@@ -38,32 +60,77 @@ export function createTabCards(tab) {
     });
 }
 
+// Карточка для модуля: он сам ставит её куда нужно. onPin — открепили, onClose — нажали ✕
+export function createLooseCard(id, { onPin, onClose }) {
+  const el = createCard(id);
+  el.classList.add('is-loose');
+  el.querySelector('.card-pin').addEventListener('click', () => {
+    if (pin(id, el)) onPin();
+  });
+  addCloseButton(el, onClose);
+  return el;
+}
+
+// Если карточка уже плавает — подсветить её. Возвращает true, если нашлась
+export function flashCard(id) {
+  const card = floating.get(id);
+  if (!card) return false;
+  raise(card.el);
+  card.el.animate({ borderColor: ['#7CE0C3', '#2E3135'] }, { duration: 900 });
+  return true;
+}
+
+// Перерисовать содержимое карточек (что-то изменилось по сюжету)
+export function refreshCards(prefix) {
+  document.querySelectorAll(`.card[data-card^="${prefix}"]`).forEach(fillCard);
+}
+
+function fillCard(el) {
+  const { title, fill } = getContent(el.dataset.card);
+  const body = el.querySelector('.card-body');
+  el.querySelector('.card-title').textContent = title;
+  body.replaceChildren();
+  fill(body);
+}
+
 function createCard(id) {
-  const { title, text } = HELP_CARDS[id];
   const el = document.createElement('article');
   el.className = 'card';
+  el.dataset.card = id;
   el.innerHTML = `
-    <header class="card-head">
-      <span class="card-title"></span>
-      <button class="icon-btn card-pin" type="button" title="Открепить" aria-label="Открепить">${PIN_ICON}</button>
-    </header>
-    <p class="card-text"></p>`;
-  el.querySelector('.card-title').textContent = title;
-  el.querySelector('.card-text').textContent = text;
+    <div class="card-inner">
+      <header class="card-head">
+        <span class="card-title"></span>
+        <button class="icon-btn card-pin" type="button" title="Открепить" aria-label="Открепить">${PIN_ICON}</button>
+      </header>
+      <div class="card-body"></div>
+    </div>`;
+  fillCard(el);
   return el;
+}
+
+function addCloseButton(el, onClose) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'icon-btn card-close';
+  button.setAttribute('aria-label', 'Закрыть');
+  button.textContent = '✕';
+  button.addEventListener('click', onClose);
+  el.querySelector('.card-head').append(button);
 }
 
 function pin(id, inline) {
   if (floating.size >= MAX_FLOATING) {
-    shake(inline, 4, 250);
+    shake(inline.querySelector('.card-inner'), 4, 250); // саму карточку может двигать transform
     emit('card:limit', { id });
-    return;
+    return false;
   }
   const { left, top } = inline.getBoundingClientRect();
   addFloating(id, { x: left, y: top });
   inline.hidden = true;
   saveCards();
   emit(`card:pin:${id}`);
+  return true;
 }
 
 function unpin(id) {
@@ -87,11 +154,7 @@ function addFloating(id, pos) {
   pinButton.title = 'Закрепить обратно';
   pinButton.setAttribute('aria-label', 'Закрепить обратно');
   pinButton.addEventListener('click', () => unpin(id));
-  head.insertAdjacentHTML(
-    'beforeend',
-    '<button class="icon-btn card-close" type="button" aria-label="Закрыть">✕</button>',
-  );
-  head.querySelector('.card-close').addEventListener('click', () => unpin(id));
+  addCloseButton(el, () => unpin(id));
 
   layer.append(el);
   raise(el);
