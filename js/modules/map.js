@@ -6,7 +6,7 @@ import { clampCards, createLooseCard, flashCard, refreshCards, registerCards } f
 import { animate, wait } from '../clock.js';
 import { PLAYER_IP } from '../config.js';
 import { EXPLOIT_LOG } from '../data/builder.js';
-import { getNode, LAYERS } from '../data/nodes.js';
+import { getNode, layerOf, LAYERS } from '../data/nodes.js';
 import { freezeTabs, openTab, registerTab } from '../desktop.js';
 import { decryptText, fadeOut, glitch, shake } from '../effects.js';
 import { BREACH, MAP_TIMING as T } from '../map-config.js';
@@ -26,12 +26,14 @@ const STATION = 'station';
 const CARD = { gap: 66, tile: 32, edge: 14 };
 const cardId = (id) => `node:${id}`;
 
+const HIDDEN = 'hidden';
+
 const DEFAULTS = {
   layer: 'local',
-  go: null,       // узел, у которого доступно «Перейти»
-  scan: 'off',    // off | ready | running | done
-  cracked: false, // щит со скрытого узла снят
-  select: null,   // узел с открытой карточкой
+  open: ['local'], // слои, на которые уже можно переходить
+  scans: {},       // слой → off | ready | running | done; нет — off
+  denied: false,   // скрытый узел уже показал «ДОСТУП ЗАПРЕЩЁН»
+  cracked: false,  // щит со скрытого узла снят
   station: 'blocked', // доксер-станция: blocked | recon | scouted | revealed | open
   exploit: false, // открыто окно «Выбери эксплойт»
   build: null,    // сборка игрока в списке эксплойтов: { name, mask }
@@ -39,6 +41,10 @@ const DEFAULTS = {
 };
 const state = { ...DEFAULTS };
 
+const selected = new Map(); // слой → узел с открытой карточкой: вернулись — она на месте
+let storyLayer = null;      // слой из setup прошлого шага
+let busy = false;           // идёт сцена: переходы недоступны
+let denying = false;        // игрок разглядывает отказ, Сэнди ещё не отреагировала
 let revealed = 0;        // сколько строк конфига станции уже раскрыто (пока station: 'scouted')
 let revealing = false;   // раскрытие идёт прямо сейчас
 const found = new Set(); // узлы, уже найденные идущим сканированием
@@ -51,17 +57,30 @@ export function initMap() {
   on('map:play:breach', playBreach);
   on('map:play:crack', playCrack);
   on('map:play:exploit', playExploit);
+  // Карточка запрещённого узла — тоже повод нажать ещё раз (в том числе откреплённая)
+  document.addEventListener('click', ({ target }) => {
+    if (target.closest(`.card[data-card="${cardId(HIDDEN)}"]`) && !target.closest('button')) insist();
+  });
 }
 
 // ---------- Состояние ----------
 
-// Для отладчика
+// Для движка и отладчика
 export const getLayer = () => state.layer;
+export const isOpen = () => Boolean(view);
+export const getProgress = () => {
+  const scans = Object.entries(state.scans).map(([layer, scan]) => `${layer} ${scan}`).join(', ');
+  return `до ${state.open.at(-1)} · скан: ${scans || '—'}`;
+};
 export const getStation = () => `${state.station} · взлом ${state.attack}`;
 
 // Окно карты закрывает desktop.reset — вместе с ним останавливается и граф
 export function reset() {
   Object.assign(state, DEFAULTS);
+  selected.clear();
+  storyLayer = null;
+  busy = false;
+  denying = false;
   found.clear();
   revealed = 0;
   revealing = false;
@@ -76,27 +95,66 @@ export function applyState({ map }) {
   if (Object.keys(map).length) setMap(map);
 }
 
-function setMap(patch) {
-  const layerChanged = Boolean(patch.layer) && patch.layer !== state.layer;
-  if (layerChanged) state.select = null;
+// layer переносит игрока, только если сюжет и правда перешёл на другой слой: игрока, который
+// сам куда-то ушёл, следующий шаг обратно не дёргает
+function setMap({ layer, select, ...patch }) {
   Object.assign(state, patch);
+  if (select) selected.set(layerOf(select), select);
+  const moved = Boolean(layer) && layer !== storyLayer && layer !== state.layer;
+  if (layer) storyLayer = layer;
+  if (moved) leaveTo(layer);
 
   refreshCards('node:');
-  if (layerChanged) view?.changeLayer();
+  if (moved) view?.changeLayer();
   else view?.refresh();
 }
+
+// Карточка пройденного узла-перехода при возврате не нужна
+function leaveTo(layer) {
+  if (getNode(selected.get(state.layer))?.type === 'transit') selected.delete(state.layer);
+  state.layer = layer;
+}
+
+// Сразу, без анимации: экран и так закрыт помехами
+function switchLayer(layer) {
+  leaveTo(layer);
+  refreshCards('node:');
+  view.changeLayerNow();
+}
+
+const scanOf = (layer) => state.scans[layer] ?? 'off';
+const setScan = (layer, scan) => { state.scans = { ...state.scans, [layer]: scan }; };
 
 const isLocked = (node) => Boolean(node.hidden) && !state.cracked;
 
 function isVisible(node) {
-  return !node.found || state.scan === 'done' || (state.scan === 'running' && found.has(node.id));
+  if (node.after && !state.open.includes(node.after)) return false;
+  const scan = scanOf(layerOf(node.id));
+  return !node.found || scan === 'done' || (scan === 'running' && found.has(node.id));
 }
 
-// Подпись узла. У скрытого адреса нет — на его месте смаз
+// Слой ещё не просканирован: о его узлах ничего не известно
+function isVeiled(node) {
+  const layer = layerOf(node.id);
+  return Boolean(LAYERS[layer].veil) && scanOf(layer) !== 'done' && !found.has(node.id);
+}
+
+// Подпись узла. У скрытого адреса нет (ip: null) — на его месте смаз
 function nodeLabel(node) {
-  return isLocked(node)
-    ? { name: mapTexts.hiddenName, ip: '', iconName: 'shield', hidden: true }
-    : { name: node.name, ip: node.config.ip, iconName: node.icon, hidden: false };
+  if (isLocked(node)) return { name: mapTexts.hiddenName, ip: null, iconName: 'shield', hidden: true };
+  return {
+    name: node.uplink ? mapTexts.layers[node.to] : node.name,
+    ip: isVeiled(node) ? null : node.config.ip,
+    iconName: node.icon,
+    hidden: false,
+  };
+}
+
+// Под подписью на самой карте: у uplink — что это путь назад, у мелких — ничего
+function graphLabel(node) {
+  const label = nodeLabel(node);
+  if (node.uplink) return { ...label, ip: mapTexts.uplink };
+  return node.small ? { ...label, ip: '' } : label;
 }
 
 // ---------- Карточка узла ----------
@@ -110,7 +168,9 @@ function nodeCard(id) {
 
 function fillNodeCard(body, node) {
   const locked = isLocked(node);
+  const veiled = isVeiled(node);
   body.classList.add('node-card');
+  body.closest('.card').classList.toggle('is-denied', locked);
   if (locked) addText(body, 'p', 'node-denied', mapTexts.denied);
 
   const wrap = document.createElement('div');
@@ -122,11 +182,11 @@ function fillNodeCard(body, node) {
     const dd = addText(list, 'dd', '', '');
     dd.dataset.field = field;
     fillSmeared(dd, value);
-    if (locked || isMasked(node, field)) mask(dd, value);
+    if (locked || veiled || isMasked(node, field)) mask(dd, value);
     if (node.open && field === 'status') showAccess(dd);
   }
   wrap.append(list);
-  if (node.open && !isScouted()) addText(wrap, 'p', 'node-mask', mapTexts.masked);
+  if ((node.open && !isScouted()) || (veiled && !locked)) addText(wrap, 'p', 'node-mask', mapTexts.masked);
   body.append(wrap);
 
   if (node.open && state.station === 'open') {
@@ -137,8 +197,8 @@ function fillNodeCard(body, node) {
   if (node.open && state.station === 'recon') {
     addAction(body, mapTexts.recon, () => emit(`map:recon:${node.id}`), 'is-go');
   }
-  if (node.type === 'transit' && state.go === node.id) {
-    addAction(body, mapTexts.go, (button) => act(`map:go:${node.id}`, button), 'is-go');
+  if (canGo(node)) {
+    addAction(body, mapTexts.go, (button) => go(node, button), 'is-go is-travel').disabled = busy;
   }
 }
 
@@ -246,15 +306,42 @@ function addAction(body, text, onClick, className = '') {
   button.textContent = text;
   button.addEventListener('click', () => onClick(button));
   body.append(button);
+  return button;
 }
 
-// «Перейти» и «Войти»
+// «Войти»
 async function act(event, button) {
   button.disabled = true;
   play('dot');
   await wait(T.goDelay);
   emit(event);
 }
+
+// ---------- Переходы между слоями ----------
+
+// Только с того слоя, где узел стоит: откреплённая карточка — не портал
+const canGo = (node) => Boolean(node.to) && !isLocked(node)
+  && state.open.includes(node.to) && layerOf(node.id) === state.layer;
+
+async function go(node, button) {
+  if (busy) return;
+  openTab('map'); // карточка могла быть откреплена, а карта закрыта
+  await act(`map:go:${node.id}`, button);
+  if (busy || !canGo(node)) return;
+  // Пока ждали, карту могли закрыть — тогда слой просто сменится
+  if (view) await scene(travel(node.to));
+  else leaveTo(node.to);
+  refreshCards('node:');
+  emit(`map:layer:${node.to}`);
+}
+
+// Короткий глитч, под которым меняется слой
+const travel = (layer) => async () => {
+  const glitching = runGlitch(T.travelGlitch, { dim: 0.15, fade: T.travelFade, flashes: [] });
+  await wait(T.travelSwap);
+  switchLayer(layer);
+  await glitching;
+};
 
 // ---------- Окно ----------
 
@@ -290,7 +377,7 @@ function mountMap({ body, titleEl, infoEl }) {
   let exploitRun = null;   // ход взлома в нём
 
   const graph = createGraph(graphEl, { onSelect, onFrame: placeCard });
-  scanEl.addEventListener('click', () => emit('map:scan'));
+  scanEl.addEventListener('click', () => emit(`map:scan:${state.layer}`));
   exploitEl.addEventListener('click', (event) => {
     if (state.attack === 'sending') return;
     if (event.target === exploitEl || event.target.closest('.icon-btn')) setExploit(false);
@@ -302,7 +389,7 @@ function mountMap({ body, titleEl, infoEl }) {
 
   function deselect() {
     closeCard();
-    state.select = null;
+    selected.delete(state.layer);
     refresh();
   }
 
@@ -311,13 +398,15 @@ function mountMap({ body, titleEl, infoEl }) {
   function buildLayer() {
     const { nodes, links } = LAYERS[state.layer];
     graph.clear();
-    nodes.filter(isVisible).forEach((node, i) => showNode(node, i * T.layerStagger));
-    links.forEach(([a, b], i) => graph.addLink(a, b, i * T.layerStagger));
+    const visible = nodes.filter(isVisible);
+    const stagger = Math.min(T.layerStagger, T.layerSpread / visible.length);
+    visible.forEach((node, i) => showNode(node, { delay: i * stagger }));
+    links.forEach(([a, b], i) => graph.addLink(a, b, Math.min(i, visible.length) * stagger));
     refresh();
   }
 
-  function showNode(node, delay = 0) {
-    const el = graph.addNode(node, nodeLabel(node), delay);
+  function showNode(node, options) {
+    const el = graph.addNode(node, graphLabel(node), options);
     el.classList.toggle('is-me', node.config.ip === PLAYER_IP);
     el.classList.toggle('is-shielded', isLocked(node));
     return el;
@@ -356,18 +445,20 @@ function mountMap({ body, titleEl, infoEl }) {
 
   // Кнопки, подписи, выделение — всё, что зависит от состояния
   function refresh() {
-    scanEl.disabled = state.scan !== 'ready';
-    scanEl.classList.toggle('is-ready', state.scan === 'ready');
-    scanEl.textContent = state.scan === 'running' ? mapTexts.scanning : mapTexts.scan;
-    root.classList.toggle('is-scanning', state.scan === 'running');
+    const scan = scanOf(state.layer);
+    scanEl.disabled = scan !== 'ready';
+    // Искать нечего — кнопка доступна, но не зовёт
+    scanEl.classList.toggle('is-ready', scan === 'ready' && LAYERS[state.layer].nodes.some((node) => node.found));
+    scanEl.textContent = scan === 'running' ? mapTexts.scanning : mapTexts.scan;
+    root.classList.toggle('is-scanning', scan === 'running');
     exploitEl.hidden = !state.exploit;
     drawExploit();
 
-    const node = state.select && getNode(state.select);
+    const node = getNode(selected.get(state.layer));
     if (node && graph.el(node.id) && card?.id !== node.id) openCard(node);
     showInfo(node);
     graphEl.querySelectorAll('.map-node').forEach((el) => {
-      el.classList.toggle('is-selected', el.dataset.id === state.select);
+      el.classList.toggle('is-selected', el.dataset.id === node?.id);
     });
     revealStation();
   }
@@ -379,7 +470,7 @@ function mountMap({ body, titleEl, infoEl }) {
     }
     const { name, ip, hidden } = nodeLabel(node);
     if (!hidden) {
-      infoEl.textContent = `${name} · ${ip}`;
+      infoEl.textContent = ip ? `${name} · ${ip}` : name;
       return;
     }
     infoEl.replaceChildren();
@@ -438,16 +529,25 @@ function mountMap({ body, titleEl, infoEl }) {
 
   function onSelect(id) {
     const node = getNode(id);
-    state.select = id;
+    selected.set(state.layer, id);
     refresh();
     emit(`map:open:${id}`);
     if (isLocked(node)) deny(node);
   }
 
+  // Первый клик — отказ; дальше каждый — «ну давай уже»
   async function deny(node) {
+    if (denying || busy) return;
     play('error');
     if (card?.id === node.id) shake(card.el.querySelector('.card-inner'), 6, 380);
+    if (state.denied) {
+      insist();
+      return;
+    }
+    denying = true;
     await wait(T.deniedHold);
+    denying = false;
+    state.denied = true;
     emit(`map:denied:${node.id}`);
   }
 
@@ -520,43 +620,73 @@ function mountMap({ body, titleEl, infoEl }) {
 
 // ---------- Сцены ----------
 
-// На время сцены окно карты нельзя закрыть или сменить
+// На время сцены окно карты нельзя закрыть или сменить, а со слоя — уйти
 async function scene(run) {
   if (!view) return;
-  freezeTabs(true);
+  setBusy(true);
   try {
     await run(view);
   } finally {
-    freezeTabs(false);
+    setBusy(false);
   }
 }
 
+function setBusy(next) {
+  busy = next;
+  freezeTabs(next);
+  document.querySelectorAll('.node-action.is-travel').forEach((button) => { button.disabled = next; });
+}
+
+// Сцена идёт на своём слое, даже если игрок ушёл на другой
+function ensureLayer(layer) {
+  if (state.layer !== layer) switchLayer(layer);
+}
+
+// Игрок ещё раз ткнул в запрещённый узел или его карточку
+function insist() {
+  if (busy || !view || !state.denied || !isLocked(getNode(HIDDEN)) || state.layer !== layerOf(HIDDEN)) return;
+  emit(`map:insist:${HIDDEN}`);
+}
+
 function playScan() {
+  const layer = Object.keys(state.scans).find((id) => scanOf(id) === 'running') ?? state.layer;
   return scene(async ({ graph, root, showNode }) => {
-    const { nodes, links } = LAYERS[state.layer];
+    ensureLayer(layer);
+    const { nodes, links, burst } = LAYERS[layer];
     const queue = nodes.filter((item) => item.found);
-    compute(T.scanStart + T.scanEvery * queue.length + T.scanEnd);
+    const every = burst ? T.burstEvery : T.scanEvery;
+    compute(T.scanStart + every * queue.length + T.scanEnd);
     found.clear();
     play('dot');
     await wait(T.scanStart);
 
     for (const node of queue) {
       found.add(node.id);
-      const el = showNode(node);
+      const el = showNode(node, { from: burst });
       links.filter((link) => link.includes(node.id)).forEach(([a, b]) => graph.addLink(a, b));
-      if (!isLocked(node)) decryptText(el.querySelector('.node-ip'), node.config.ip, T.scanDecrypt);
-      play('dot');
-      await wait(T.scanEvery);
+      if (!isLocked(node) && !node.small) decryptText(el.querySelector('.node-ip'), node.config.ip, T.scanDecrypt);
+      play(burst ? 'key' : 'dot');
+      await wait(every);
     }
+
+    setScan(layer, 'done');
     root.classList.remove('is-scanning');
+    if (LAYERS[layer].veil) unveil(graph, nodes.filter((node) => !node.found && !node.uplink));
     await wait(T.scanEnd);
   }).then(() => emit('map:scan:done'));
 }
 
+// Скан закончен: у скрытых до него узлов проявляются адреса и конфиги
+function unveil(graph, nodes) {
+  refreshCards('node:');
+  for (const node of nodes) decryptText(graph.el(node.id).querySelector('.node-ip'), node.config.ip, T.unveil);
+}
+
 function playBreach() {
-  return scene(async ({ root, body, titleEl, changeLayerNow }) => {
+  return scene(async ({ root, body, titleEl }) => {
     const desktop = document.getElementById('desktop-ui');
     const titles = mapTexts.breachRoute;
+    ensureLayer('gme');
     compute(BREACH.intro + BREACH.hop * (titles.length - 1) + BREACH.outro, { glitch: true });
     desktop.inert = true;
     body.classList.add('is-breach');
@@ -571,10 +701,9 @@ function playBreach() {
       },
       onCover() {
         // Экран тёмный: подменяем слой, сценарий потом подтвердит его своим шагом
-        state.layer = 'node';
         body.classList.remove('is-breach');
         desktop.classList.remove('is-breach');
-        changeLayerNow();
+        switchLayer('node');
       },
     });
     desktop.inert = false;
@@ -583,7 +712,8 @@ function playBreach() {
 
 function playCrack() {
   return scene(async ({ graph, refresh }) => {
-    const node = LAYERS[state.layer].nodes.find((item) => item.hidden);
+    const node = getNode(HIDDEN);
+    ensureLayer(layerOf(HIDDEN));
     const el = graph.el(node.id);
     const glitching = runGlitch(T.crackGlitch);
     compute(T.crackShield + T.shieldCrack + T.shieldShatter + T.crackIp, { glitch: true });
@@ -594,7 +724,7 @@ function playCrack() {
     await glitching;
 
     state.cracked = true;
-    graph.setLabel(node.id, nodeLabel(node));
+    graph.setLabel(node.id, graphLabel(node));
     refresh();
     refreshCards('node:');
     play('confirm');

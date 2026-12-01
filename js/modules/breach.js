@@ -591,18 +591,21 @@ export async function runBreach({ rect, titleEl, titles, onHop, onCover }) {
   await fx.remove(BREACH.fade);
 }
 
-// Короткий взлом: без карты и темноты, слабее
-export async function runGlitch(ms) {
+// Короткий взлом и переход между слоями: без карты и темноты, слабее
+export async function runGlitch(ms, { dim = 0.3, fade = 200, flashes = CRACK.flashes } = {}) {
+  // Совсем короткому — нарастание и спад короче, иначе он не успеет разойтись
+  const rise = Math.min(200, ms * 0.25);
+  const fall = Math.min(500, ms * 0.56);
   const fx = startFx({
     ms,
     intensity(t) {
       const waves = 0.34 + 0.22 * Math.max(0, Math.sin(t / 190)) + 0.4 * Math.exp(-Math.abs(t - ms * 0.6) / 260);
-      return Math.min(0.8, waves) * smooth(t / 200) * smooth((ms - t) / 500);
+      return Math.min(0.8, waves) * smooth(t / rise) * smooth((ms - t) / fall);
     },
-    dim: (t) => 0.3 * smooth(t / 300) * smooth((ms - t) / 600),
-    flashes: CRACK.flashes,
+    dim: (t) => dim * smooth(t / (rise * 1.5)) * smooth((ms - t) / (fall * 1.2)),
+    flashes,
     codeAlpha: 0.22,
   });
   await fx.done;
-  await fx.remove(200);
+  await fx.remove(fade);
 }

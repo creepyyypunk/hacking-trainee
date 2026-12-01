@@ -118,6 +118,14 @@
 .map-node.is-me .node-tile { color: var(--accent); }
 .map-node.is-selected .node-tile { border-color: var(--accent); color: var(--accent); }
 
+/* Мелкий: большая чужая сеть */
+.map-node.is-small { top: -18px; }
+.map-node.is-small .node-tile { width: 36px; height: 36px; border-radius: 10px; }
+.map-node.is-small.is-transit .node-tile { border-radius: 50%; }
+.map-node.is-small .node-icon { width: 17px; height: 17px; }
+.map-node.is-small .node-name { margin-top: 5px; color: var(--muted); font-size: 11px; }
+.map-node.is-small .node-ip { display: none; }
+
 /* ---------- Скрытый узел и щит ---------- */
 .map-node.is-shielded, .map-node.is-shielded .node-tile { color: var(--danger); }
 .map-node.is-shielded .node-tile { border-color: rgb(229 72 77 / .55); }
@@ -178,6 +186,7 @@
 .node-config dt { color: var(--dim); }
 .node-config dd { margin: 0; color: var(--text-2); overflow-wrap: anywhere; }
 
+.card.is-denied { border-color: rgb(229 72 77 / .55); }
 .node-denied {
   margin-bottom: 10px;
   padding: 7px 10px;

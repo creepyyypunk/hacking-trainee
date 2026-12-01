@@ -1,5 +1,8 @@
 // Слои сетевой карты и конфиги узлов. Всё выдумано: адреса — из зарезервированных диапазонов.
 //
+// Слой: { nodes, links, burst, veil }
+//   burst — найденные сканом узлы разлетаются из центра волной (burst — id центра)
+//   veil  — пока слой не просканирован, конфиги его узлов скрыты
 // Узел: { id, type, icon, name, x, y, config }
 //   id     — уникален среди всех слоёв (по нему называются события map:open:<id> и т.п.)
 //   type   — 'transit' (конфиг и «Перейти») или 'endpoint' (конфиг и «Взломать»)
@@ -7,10 +10,15 @@
 //   x, y   — место в окне, доли 0…1. Левый верхний угол занят справкой, левый нижний — Сэнди,
 //            правый нижний — кнопкой «Просканировать сеть»
 //   config — строки карточки по порядку; подписи строк — mapTexts.fields в story.js
+//   to     — на какой слой ведёт «Перейти» (у transit)
+//   uplink — путь назад: подпись — название прошлого слоя
+//   after  — узел виден, только когда открыт этот слой
+//   small  — мелкий, без IP под подписью
 //   open   — какие строки видны до разведки (остальные — под плашкой «данные скрыты»); нет поля — видны все
 // Узел с found: true появляется только после сканирования, с hidden: true — закрыт щитом.
 
 import { PLAYER_IP } from '../config.js';
+import { GME_NETWORK } from './gme-network.js';
 
 export const LAYERS = {
   // ---------- 1. Сеть игрока ----------
@@ -52,21 +60,30 @@ export const LAYERS = {
         },
       },
       {
-        id: 'internet', type: 'transit', icon: 'globe', name: 'мировой интернет', x: 0.78, y: 0.46,
+        id: 'internet', to: 'gme', type: 'transit', icon: 'globe', name: 'мировой интернет', x: 0.78, y: 0.46,
         config: {
           hostname: 'uplink.world', ip: '100.64.0.1', mac: '00:00:••:••:••:01', kind: 'внешний шлюз',
           os: 'держится на изоленте с 1983 года', ports: 'все 65535', status: 'открыт, 80% трафика — котики',
         },
       },
+      // Прямой ход к сеснею: появляется, когда его сеть уже открыта
+      {
+        id: 'shortcut', to: 'sensei', after: 'sensei', type: 'transit', icon: 'route', name: 'mow-local-node', x: 0.84, y: 0.17,
+        config: {
+          hostname: 'mow-local-node', ip: '100.104.0.1', mac: '00:1B:••:••:••:E9', kind: 'прорубленный ход',
+          os: 'NodeOS 5.0', ports: 'все, что Сэнди выбила', status: 'прямиком к сеснею, он не в курсе',
+        },
+      },
     ],
     links: [
       ['laptop', 'router'], ['router', 'mom-phone'], ['router', 'apple'],
-      ['router', 'pokaleka'], ['router', 'internet'],
+      ['router', 'pokaleka'], ['router', 'internet'], ['internet', 'shortcut'],
     ],
   },
 
   // ---------- 2. Её локальный узел ----------
   gme: {
+    burst: 'gme-hub',
     nodes: [
       {
         id: 'gme-hub', type: 'transit', icon: 'server', name: 'gme-local-node', x: 0.5, y: 0.5,
@@ -76,49 +93,67 @@ export const LAYERS = {
         },
       },
       {
-        id: 'gme-tv', type: 'endpoint', icon: 'tv', name: 'телевизор соседей', x: 0.4, y: 0.17,
+        id: 'gme-tv', type: 'endpoint', icon: 'tv', name: 'телевизор соседей', x: 0.629, y: 0.436,
         config: {
           hostname: 'smart-tv-87', ip: '100.72.14.31', mac: '64:1C:••:••:••:5A', kind: 'смарт-ТВ',
           os: 'TVOS 6, реклама включена', ports: '8008, 9080', status: 'третий час идёт сериал',
         },
       },
       {
-        id: 'gme-camera', type: 'endpoint', icon: 'camera', name: 'камера подъезда', x: 0.65, y: 0.2,
+        id: 'gme-camera', type: 'endpoint', icon: 'camera', name: 'камера подъезда', x: 0.404, y: 0.67,
         config: {
           hostname: 'cam-podezd-2', ip: '100.72.20.8', mac: 'E0:50:••:••:••:B4', kind: 'ip-камера',
           os: 'прошивка 1.0.0 (с завода)', ports: '554, 8000', status: 'следит за голубем',
         },
       },
       {
-        id: 'gme-printer', type: 'endpoint', icon: 'printer', name: 'принтер', x: 0.8, y: 0.45,
+        id: 'gme-printer', type: 'endpoint', icon: 'printer', name: 'принтер', x: 0.558, y: 0.268,
         config: {
           hostname: 'printer-buh', ip: '100.72.33.90', mac: '9C:93:••:••:••:11', kind: 'принтер',
           os: 'прошивка 9.9, характер скверный', ports: '631, 9100', status: 'замятие бумаги, которой нет',
         },
       },
       {
-        id: 'gme-kettle', type: 'endpoint', icon: 'kettle', name: 'умный чайник', x: 0.68, y: 0.8,
+        id: 'gme-kettle', type: 'endpoint', icon: 'kettle', name: 'умный чайник', x: 0.474, y: 0.243,
         config: {
           hostname: 'kettle-pro-max', ip: '100.72.41.7', mac: '50:EC:••:••:••:9D', kind: 'чайник с вай-фаем',
           os: 'TeaOS 3.1', ports: '418 (я чайник)', status: 'кипит от возмущения',
         },
       },
       {
-        id: 'gme-tablet', type: 'endpoint', icon: 'tablet', name: 'детский планшет', x: 0.42, y: 0.83,
+        id: 'gme-tablet', type: 'endpoint', icon: 'tablet', name: 'детский планшет', x: 0.612, y: 0.619,
         config: {
           hostname: 'tablet-detskiy', ip: '100.72.52.64', mac: '84:C0:••:••:••:3E', kind: 'планшет',
           os: 'Android, экран липкий', ports: '443 открыт', status: 'одна и та же песенка, повтор 214',
         },
       },
       {
-        id: 'gme-pc', type: 'endpoint', icon: 'desktop', name: 'игровой комп', x: 0.22, y: 0.48,
+        id: 'gme-pc', type: 'endpoint', icon: 'desktop', name: 'игровой комп', x: 0.374, y: 0.484,
         config: {
           hostname: 'nagibator-pc', ip: '100.72.60.13', mac: '2C:F0:••:••:••:66', kind: 'компьютер',
           os: 'Windows, 41 вкладка', ports: '27015, 443', status: 'проигрывает и винит пинг',
         },
       },
+      {
+        id: 'gme-uplink', to: 'local', uplink: true, type: 'transit', icon: 'uplink', x: 0.393, y: 0.248,
+        config: {
+          hostname: 'uplink.home', ip: '100.72.0.2', mac: '00:1B:••:••:••:02', kind: 'обратный канал',
+          os: 'NodeOS 4.2', ports: '179', status: 'дорога домой, тапки на месте',
+        },
+      },
+      // Вперёд: появляется после мега-проброса
+      {
+        id: 'gme-route', to: 'node', after: 'node', type: 'transit', icon: 'route', name: 'local node', x: 0.517, y: 0.075,
+        config: {
+          hostname: 'mow-local-node', ip: '100.104.0.1', mac: '00:1B:••:••:••:E9', kind: 'пробитый канал',
+          os: 'NodeOS 5.0', ports: 'те, что остались целы', status: 'ещё дымится',
+        },
+      },
+      ...GME_NETWORK,
     ],
     links: [
+      ['gme-hub', 'gme-uplink'], ['gme-hub', 'gme-route'],
+      ...GME_NETWORK.map(({ id, parent }) => [parent, id]),
       ['gme-hub', 'gme-tv'], ['gme-hub', 'gme-camera'], ['gme-hub', 'gme-printer'],
       ['gme-hub', 'gme-kettle'], ['gme-hub', 'gme-tablet'], ['gme-hub', 'gme-pc'],
     ],
@@ -126,12 +161,20 @@ export const LAYERS = {
 
   // ---------- 4–6. Узел, к которому подключена сеть сеснея ----------
   node: {
+    veil: true,
     nodes: [
       {
         id: 'node-hub', type: 'transit', icon: 'server', name: 'local node', x: 0.5, y: 0.5,
         config: {
           hostname: 'mow-local-node', ip: '100.104.0.1', mac: '00:1B:••:••:••:E9', kind: 'локальный узел связи',
-          os: 'NodeOS 5.0', ports: '179, 443, остальные спрятаны', status: 'список устройств скрыт',
+          os: 'NodeOS 5.0', ports: '179, 443, остальные спрятаны', status: 'прятал устройства, да не спрятал',
+        },
+      },
+      {
+        id: 'node-uplink', to: 'gme', uplink: true, type: 'transit', icon: 'uplink', x: 0.2, y: 0.61,
+        config: {
+          hostname: 'uplink.gme', ip: '100.104.0.2', mac: '00:1B:••:••:••:02', kind: 'обратный канал',
+          os: 'NodeOS 5.0', ports: '179', status: 'шесть узлов назад, и ты дома',
         },
       },
       {
@@ -163,7 +206,7 @@ export const LAYERS = {
         },
       },
       {
-        id: 'node-speaker', found: true, type: 'endpoint', icon: 'speaker', name: 'умная колонка', x: 0.84, y: 0.49,
+        id: 'node-speaker', found: true, type: 'endpoint', icon: 'speaker', name: 'умная колонка', x: 0.84, y: 0.41,
         config: {
           hostname: 'kolonka', ip: '100.104.44.9', mac: '64:DB:••:••:••:C5', kind: 'колонка',
           os: 'VoiceOS 11', ports: '1961, 443', status: 'подслушивает, но не осуждает',
@@ -191,14 +234,14 @@ export const LAYERS = {
         },
       },
       {
-        id: 'node-console', found: true, type: 'endpoint', icon: 'gamepad', name: 'приставка', x: 0.2, y: 0.48,
+        id: 'node-console', found: true, type: 'endpoint', icon: 'gamepad', name: 'приставка', x: 0.2, y: 0.36,
         config: {
           hostname: 'console-5', ip: '100.104.71.30', mac: '00:D9:••:••:••:4C', kind: 'игровая приставка',
           os: 'обновляется, 118 ГБ', ports: '3478, 9295', status: 'осталось 2 часа (уже 5 часов)',
         },
       },
       {
-        id: 'hidden', found: true, hidden: true, type: 'transit', icon: 'unlocked', name: 'sensei network', x: 0.74, y: 0.72,
+        id: 'hidden', to: 'sensei', found: true, hidden: true, type: 'transit', icon: 'unlocked', name: 'sensei network', x: 0.74, y: 0.72,
         config: {
           hostname: 'sensei-gateway', ip: '100.104.7.21', mac: 'DE:AD:••:••:••:EF', kind: 'шлюз частной сети',
           os: 'SesneyOS, сборка «не лезь»', ports: 'были закрыты', status: 'защита снята',
@@ -206,6 +249,7 @@ export const LAYERS = {
       },
     ],
     links: [
+      ['node-hub', 'node-uplink'],
       ['node-hub', 'node-tv'], ['node-hub', 'node-phone'], ['node-hub', 'node-watch'], ['node-hub', 'node-camera'],
       ['node-hub', 'node-speaker'], ['node-hub', 'node-printer'], ['node-hub', 'node-vacuum'],
       ['node-hub', 'node-laptop'], ['node-hub', 'node-console'], ['node-hub', 'hidden'],
@@ -215,6 +259,13 @@ export const LAYERS = {
   // ---------- 7–8. Сеть сеснея ----------
   sensei: {
     nodes: [
+      {
+        id: 'sensei-hub', type: 'transit', icon: 'server', name: 'sensei-hub', x: 0.5, y: 0.46,
+        config: {
+          hostname: 'sensei-hub', ip: '192.168.1.1', mac: 'DE:AD:••:••:••:01', kind: 'домашний хаб',
+          os: 'SesneyOS, патчи «на выходных»', ports: '53, 80, 443, 1337', status: 'думает, что его не видно',
+        },
+      },
       {
         id: 'station', type: 'endpoint', icon: 'desktop', name: 'доксер-станция', x: 0.29, y: 0.48,
         open: ['hostname', 'ip', 'status'],
@@ -244,17 +295,29 @@ export const LAYERS = {
         },
       },
       {
-        id: 'doxphone', type: 'endpoint', icon: 'smartphone', name: 'доксер-телефон', x: 0.8, y: 0.42,
+        id: 'doxphone', type: 'endpoint', icon: 'smartphone', name: 'доксер-телефон', x: 0.78, y: 0.22,
         config: {
           hostname: 'doxer-phone', ip: '10.13.37.3', mac: 'DE:AD:••:••:••:03', kind: 'смартфон',
           os: 'SesneyOS mobile', ports: 'закрыты', status: 'онлайн, без звука',
         },
       },
+      {
+        id: 'sensei-uplink', to: 'node', uplink: true, type: 'transit', icon: 'uplink', x: 0.79, y: 0.79,
+        config: {
+          hostname: 'uplink.mow', ip: '192.168.1.2', mac: 'DE:AD:••:••:••:02', kind: 'обратный канал',
+          os: 'SesneyOS, сборка «не лезь»', ports: '179', status: 'дверь вынесена, можно выходить',
+        },
+      },
     ],
-    links: [['station', 'doxphone']],
+    links: [['sensei-hub', 'station'], ['sensei-hub', 'doxphone'], ['sensei-hub', 'sensei-uplink']],
   },
 };
 
-const byId = new Map(Object.values(LAYERS).flatMap(({ nodes }) => nodes.map((node) => [node.id, node])));
+const byId = new Map();
+for (const [layer, { nodes }] of Object.entries(LAYERS)) {
+  for (const node of nodes) byId.set(node.id, { node, layer });
+}
 
-export const getNode = (id) => byId.get(id);
+export const getNode = (id) => byId.get(id)?.node;
+// На каком слое узел
+export const layerOf = (id) => byId.get(id)?.layer;

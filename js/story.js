@@ -1,14 +1,15 @@
 // СЦЕНАРИЙ: шаги и комментарии. Контент отдельно от движка (engine.js).
 // Автор в репликах — «сесней», это не опечатка. Как говорит Сэнди — «Характер Сэнди» в CLAUDE.md.
 //
-// Шаг: { id, mode: 'script'|'free', setup, objective, lines, anchor, placement, spotlight, choice, waitFor,
+// Шаг: { id, mode: 'script'|'free', setup, objective, lines, anchor, placement, layer, spotlight, choice, waitFor,
 //        onEnter, onDone, onAvatarClick }
 //   setup(state) — ОБЯЗАТЕЛЬНО: каким всё должно быть к началу шага, «как будто всё до него пройдено»
 //   (прыжок отладчика и ?step= опираются только на него, см. «Отладчик» в CLAUDE.md)
 //   objective — ОБЯЗАТЕЛЬНО (кроме intro): что делать сейчас, клик по аватару Сэнди
 //   mode: 'free' — реплики ничего не блокируют; 'script' — ТОЛЬКО экскурсия и вербовка этапа 2
 //   anchor, placement — где Сэнди стоит на этом шаге; нет — «дома», куда её поставил игрок
-//   onAvatarClick({ comment, compute, emit }) — вместо objective
+//   layer — на каком слое карты идёт шаг: игрок ушёл на другой — клик по Сэнди зовёт обратно (map:astray:*)
+//   onAvatarClick({ comment, compute, emit, isSaying }) — вместо objective
 //   intro — шаг до появления Сэнди; aside — вне прохода по порядку («welcome back»)
 //   jumpOnly — промежуточное состояние для отладчика: при обычном проходе пропускается
 // Реплика: строка, массив вариантов или { text, emotion, anchor, placement, spotlight }, text — строка или массив.
@@ -41,7 +42,7 @@ const atSection = (id) => spot(`.builder-item[data-section="${id}"]`, 'right');
 //   screen: 'login'|'desktop'|'remote',
 //   sandy: true — Сэнди на экране,
 //   tabs: { locked: 'all'|[id…], open: id|null },   нет поля — не трогать
-//   map: { layer, go, scan, cracked, select, station, exploit, build, attack },   смысл полей — modules/map.js
+//   map: { layer, open, scans, denied, cracked, select, station, exploit, build, attack },   смысл полей — modules/map.js
 //   builder: { section, scout, fields, tried, chimera, build },                   смысл — modules/builder-core.js
 //   cards: [{ id, x, y }],                          откреплённые карточки; нет поля — не трогать
 //   hintsShown: 0,                                  показать заново «клик — дальше» (только при прыжке)
@@ -72,19 +73,30 @@ const meetSandy = (sandy) => (state) => {
 };
 
 // Сетевая карта открыта, вкладки уже разблокированы (кроме Гераньки).
+// scans — просканированные слои; в своей сети кнопка доступна всегда, хоть искать там и нечего.
 // select по умолчанию не задан: открытую игроком карточку при обычном проходе не трогаем
-const onMap = (map) => (state) => {
+const onMap = ({ scans, ...map }) => (state) => {
   onDesktop(['geranka'])(state);
   state.tabs.open = 'map';
   Object.assign(state.map, {
-    go: null, scan: 'off', cracked: false, station: 'blocked', exploit: false, build: null, attack: 'off', ...map,
+    scans: { local: 'ready', ...scans },
+    denied: false, cracked: false, station: 'blocked', exploit: false, build: null, attack: 'off', ...map,
   });
 };
 
-// Сеть сеснея, карточка станции открыта
-const atStation = (station, map) => onMap({
-  layer: 'sensei', scan: 'done', cracked: true, select: 'station', station, ...map,
+// Докуда дошли по слоям. scan — что со сканом самого дальнего
+const inLocal = () => onMap({ layer: 'local', open: ['local', 'gme'] });
+const inGme = (scan) => onMap({ layer: 'gme', open: ['local', 'gme'], scans: { gme: scan } });
+const inNode = (scan, map) => onMap({
+  layer: 'node', open: ['local', 'gme', 'node'], scans: { gme: 'done', node: scan }, ...map,
 });
+const inSensei = (map) => onMap({
+  layer: 'sensei', open: ['local', 'gme', 'node', 'sensei'], scans: { gme: 'done', node: 'done' },
+  denied: true, cracked: true, ...map,
+});
+
+// Сеть сеснея, карточка станции открыта
+const atStation = (station, map) => inSensei({ select: 'station', station, ...map });
 
 // Мультитул открыт; на карте позади — сеть сеснея
 const inBuilder = (builder, station = 'recon', map = {}) => (state) => {
@@ -237,31 +249,85 @@ const tour = chapter('Этап 2 · экскурсия', [
   },
 ]);
 
+// Готова к пробросу? Пока этот текст на экране, клик по Сэнди запускает его
+const READY = {
+  emotion: 'sly',
+  text: [
+    'Тут его искать замучаешься, возьму на себя. Только нас может слегка тряхнуть — нажми на меня, если готова)',
+    'Ну и муравейник. Тут до пенсии искать, давай я сама. Чуток потрясёт — тыкни в меня, как будешь готова)',
+    'Не, руками мы тут состаримся. Пробьюсь сама, только держись крепче. Готова — жми на меня)',
+  ],
+};
+
+const START_WITH_STATION = {
+  layer: 'sensei',
+  objective: ['Тыкай в доксер-станцию.', 'Станция, малышка. Телефон потом.'],
+  ...atNode('station', 'bottom'),
+  waitFor: 'map:open:station',
+};
+
 const chapter1A = chapter('Глава 1A · сетевая карта', [
   // 1. Сеть игрока
   {
     id: 'map-local',
     mode: 'free',
+    layer: 'local',
     objective: ['Жми на интернет — нам наружу.', 'Вон тот глобус, малышка. Жми и переходи.'],
-    setup: onMap({ layer: 'local', go: 'internet' }),
+    setup: inLocal(),
     ...atNode('internet', 'bottom'),
-    lines: [{ emotion: 'normal', text: 'Это твоя сеть, малышка. Уютно, но тесно. Жми на интернет — нам наружу.' }],
-    waitFor: 'map:go:internet',
+    lines: [{
+      emotion: 'normal',
+      ...atNode('internet', 'bottom'),
+      text: 'Это твоя сеть, малышка. Уютно, но тесно. Жми на интернет — нам наружу.',
+    }],
+    waitFor: 'map:layer:gme',
   },
-  // 2. Её локальный узел
+  // 2. Её локальный узел: скан → большая чужая сеть → готова к пробросу?
   {
     id: 'map-gme',
     mode: 'free',
-    objective: 'Расслабься, тут я сама.',
-    setup: onMap({ layer: 'gme' }),
-    lines: [{ emotion: 'sly', text: 'Фу, какая свалка. Тут сеснея до пенсии искать. Отойди, малышка, я сама.' }],
+    layer: 'gme',
+    objective: ['Жми „Просканировать“, поищем сеснея.', 'Кнопка справа снизу, малышка. Сканируй.'],
+    setup: inGme('ready'),
+    ...AT_SCAN,
+    lines: [{
+      emotion: 'normal',
+      text: [
+        'Давай искать сеснея — жми „Просканировать“.',
+        'Ну-с, где этот жук? Жми „Просканировать“, глянем.',
+        'Вышли в люди. Жми „Просканировать“, малышка, — поищем сеснея.',
+      ],
+    }],
+    waitFor: 'map:scan:gme',
+  },
+  {
+    id: 'map-gme-scan',
+    mode: 'free',
+    layer: 'gme',
+    objective: 'Тихо, считаю железки.',
+    setup: inGme('running'),
+    onEnter: play('map:play:scan'),
+    waitFor: 'map:scan:done',
+  },
+  {
+    id: 'map-gme-ready',
+    mode: 'free',
+    layer: 'gme',
+    objective: READY,
+    setup: inGme('done'),
+    lines: [READY],
+    onAvatarClick({ comment, emit, isSaying }) {
+      if (isSaying(READY)) emit('map:breach:go');
+      else comment(READY);
+    },
+    waitFor: 'map:breach:go',
   },
   // 3. Мега-проброс
   {
     id: 'map-breach',
     mode: 'free',
     objective: 'Не дыши. Пробиваюсь.',
-    setup: onMap({ layer: 'gme' }),
+    setup: inGme('done'),
     onEnter: play('map:play:breach'),
     waitFor: 'map:breach:done',
   },
@@ -269,47 +335,76 @@ const chapter1A = chapter('Глава 1A · сетевая карта', [
   {
     id: 'map-node',
     mode: 'free',
+    layer: 'node',
     objective: ['Сканируй сеть, он где-то тут.', 'Кнопка „Просканировать“, Бульбик. Вперёд.'],
-    setup: onMap({ layer: 'node', scan: 'ready' }),
+    setup: inNode('ready'),
     lines: [
       { emotion: 'shock', text: 'Да ладно. Сесней спрятал весь местный узел? Ну ты и параноик.' },
       { emotion: 'sly', ...AT_SCAN, text: 'Ничего, от нас не спрячешься. Сканируй, малышка.' },
     ],
-    waitFor: 'map:scan',
+    waitFor: 'map:scan:node',
   },
   // 5. Скан
   {
     id: 'map-scan',
     mode: 'free',
+    layer: 'node',
     objective: 'Тихо, ищу.',
-    setup: onMap({ layer: 'node', scan: 'running' }),
+    setup: inNode('running'),
     ...AT_SCAN,
     onEnter: play('map:play:scan'),
     waitFor: 'map:scan:done',
   },
-  // 6. Скрытый узел: отказ → взлом → вход
+  // 6. Скрытый узел: отказ → ещё клик → взлом → вход
   {
     id: 'map-hidden',
     mode: 'free',
+    layer: 'node',
     objective: ['Жми на неизвестную сеть. Это он, зуб даю.', 'Красную видишь? Туда.'],
-    setup: onMap({ layer: 'node', scan: 'done' }),
+    setup: inNode('done'),
     ...atNode('hidden', 'top'),
-    lines: [{ emotion: 'sly', text: 'О-о, замазался весь. Это точно он.' }],
+    lines: [{
+      emotion: 'sly',
+      ...atNode('hidden', 'top'),
+      text: [
+        'О-о, замазался весь. Это точно он.',
+        'Это точно он. Кто ж ещё так шифруется у всех на виду.',
+        'Красный, мутный и бесит. Это точно он, малышка.',
+      ],
+    }],
     waitFor: 'map:denied:hidden',
   },
   {
     id: 'map-denied',
     mode: 'free',
-    objective: 'Секунду, щас я ему устрою.',
-    setup: onMap({ layer: 'node', scan: 'done', select: 'hidden' }),
+    layer: 'node',
+    objective: [
+      'Ткни в него ещё разок — и я вскрываю.',
+      'Ещё один клик по этой красной гадости, малышка. Дальше я сама.',
+      'Жми на него снова. Я уже рукава закатала.',
+    ],
+    setup: inNode('done', { denied: true, select: 'hidden' }),
     ...atCard('hidden', 'top'),
-    lines: [{ emotion: 'angry', text: 'Запрещён?! Да заколебал. Подожди, малышка, щас я ему.' }],
+    lines: [
+      {
+        emotion: 'angry',
+        ...atCard('hidden', 'top'),
+        text: [
+          'Запрещён?! Да заколебал, подожди.',
+          'Чего-о? Мне — запрещён? Да заколебал, подожди у меня.',
+          'Опять твои замочки, сесней? Да заколебал, подожди, щас.',
+        ],
+      },
+      { emotion: 'sly', text: 'Ткни в него ещё разок, малышка. Пусть только попробует.' },
+    ],
+    waitFor: 'map:insist:hidden',
   },
   {
     id: 'map-crack',
     mode: 'free',
+    layer: 'node',
     objective: 'Ломаю. Не отвлекай, красотка.',
-    setup: onMap({ layer: 'node', scan: 'done', select: 'hidden' }),
+    setup: inNode('done', { denied: true, select: 'hidden' }),
     ...atCard('hidden', 'top'),
     onEnter: play('map:play:crack'),
     waitFor: 'map:crack:done',
@@ -317,22 +412,34 @@ const chapter1A = chapter('Глава 1A · сетевая карта', [
   {
     id: 'map-enter',
     mode: 'free',
+    layer: 'node',
     objective: ['Жми „Перейти“. Дверь я вынесла.', 'Заходи давай, пока не очухался.'],
-    setup: onMap({ layer: 'node', scan: 'done', cracked: true, go: 'hidden', select: 'hidden' }),
+    setup: inNode('done', {
+      open: ['local', 'gme', 'node', 'sensei'], denied: true, cracked: true, select: 'hidden',
+    }),
     ...atCard('hidden', 'top'),
-    lines: [{ emotion: 'happy', text: 'Защита упала, и поделом. Заходи, Бульбик.' }],
-    waitFor: 'map:go:hidden',
+    lines: [{
+      emotion: 'happy',
+      text: [
+        'Щит рассыпался, и поделом. Заходи, Бульбик.',
+        'Щит в крошку, путь свободен. Заходи, малышка.',
+        'Всё, рассыпался твой щит, сесней. Жми „Перейти“, Бульбик.',
+      ],
+    }],
+    waitFor: 'map:layer:sensei',
   },
   // 7. Сеть сеснея
   {
     id: 'map-sensei',
     mode: 'free',
-    objective: ['Тыкай в доксер-станцию.', 'Станция, малышка. Телефон потом.'],
-    setup: onMap({ layer: 'sensei', scan: 'done', cracked: true }),
-    ...atNode('station', 'bottom'),
+    ...START_WITH_STATION,
+    setup: inSensei(),
     lines: [{ emotion: 'sly', text: 'Вот он, голубчик. Начнём со станции.' }],
-    waitFor: 'map:open:station',
   },
+  // …и она же, когда игрок вернулся на прошлые слои
+  { id: 'back-local', mode: 'free', jumpOnly: true, ...START_WITH_STATION, setup: inSensei({ layer: 'local' }) },
+  { id: 'back-gme', mode: 'free', jumpOnly: true, ...START_WITH_STATION, setup: inSensei({ layer: 'gme' }) },
+  { id: 'back-node', mode: 'free', jumpOnly: true, ...START_WITH_STATION, setup: inSensei({ layer: 'node' }) },
 ]);
 
 const BUILD_SCOUT = {
@@ -349,6 +456,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
   {
     id: 'map-station',
     mode: 'free',
+    layer: 'sensei',
     objective: ['Жми „Взломать“ на станции. Посмотрим, чё как.', 'Станция, кнопка „Взломать“. Не стесняйся.'],
     setup: atStation('blocked'),
     ...atCard('station', 'right'),
@@ -358,6 +466,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
   {
     id: 'station-exploit',
     mode: 'free',
+    layer: 'sensei',
     objective: 'Пусто тут. Сначала разведка.',
     setup: atStation('blocked', { exploit: true }),
     ...AT_EXPLOIT,
@@ -370,6 +479,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
   {
     id: 'station-recon',
     mode: 'free',
+    layer: 'sensei',
     objective: ['Жми „Разведать“ в карточке станции.', '„Разведать“, Бульбик. Новая кнопочка, видишь?'],
     setup: atStation('recon'),
     ...spot('.card[data-card="node:station"] .node-action.is-go', 'right'),
@@ -426,6 +536,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
   {
     id: 'station-look',
     mode: 'free',
+    layer: 'sensei',
     objective: ['Глянь конфиг станции на карте. И открепи — пригодится.', 'На карту, малышка. Там всё его грязное бельё.'],
     setup: inBuilder(SCOUT_DONE, 'scouted'),
     ...AT_MAP_TAB,
@@ -436,6 +547,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
   {
     id: 'station-config',
     mode: 'free',
+    layer: 'sensei',
     objective: ['Дуй в мультитул за Химерой.', 'Мультитул, раздел „Химера“. Время большой игрушки.'],
     setup(state) {
       atStation('revealed')(state);
@@ -495,6 +607,7 @@ const chapter1C = chapter('Глава 1C · Химера', [
   {
     id: 'chimera-ready',
     mode: 'free',
+    layer: 'sensei',
     objective: ['На карту — и жми „Взломать“.', 'Карта, станция, „Взломать“. Три клика до счастья.'],
     setup: (state) => inBuilder(chimera('done', true), 'revealed', { build: myBuild() })(state),
     ...AT_MAP_TAB,
@@ -533,6 +646,7 @@ const chapter1C = chapter('Глава 1C · Химера', [
   {
     id: 'station-open',
     mode: 'free',
+    layer: 'sensei',
     objective: ['Жми „Войти“. Мы внутри!', '„Войти“, малышка. Чего ждём?'],
     setup: armed('open'),
     ...atCard('station', 'right'),
@@ -606,6 +720,28 @@ export const comments = {
       'Не туда, малышка. Карта, нам нужна карта.',
       'Любопытная какая. Потом наиграешься, давай на карту.',
       'Стоп-стоп. Сперва карта, всё остальное — десерт.',
+    ],
+  },
+
+  // Клик по Сэнди не на том слое карты. {layer} — где идёт шаг
+  'map:astray:*': {
+    emotion: 'normal',
+    text: [
+      'Куда это ты утопала? Нам в „{layer}“.',
+      'Погуляла — и хватит. Возвращайся в „{layer}“, малышка.',
+      'Не тот слой. Жми по переходам, нам в „{layer}“.',
+      'Заблудилась, Бульбик? „{layer}“, вот куда нам.',
+    ],
+  },
+
+  // Скан в своей сети
+  'map:scan:local': {
+    emotion: 'normal',
+    text: [
+      'Тут сканировать нечего, это ж твоя сеть.',
+      'Себя решила отсканировать? Твоя сеть, малышка, я тут всех знаю.',
+      'Нечего тут искать. Мама, яблоко да покалека — все свои.',
+      'Сеснея в твоём роутере нет, я проверяла. Нам наружу.',
     ],
   },
 
@@ -812,6 +948,7 @@ export const mapTexts = {
     'gme-local-node', 'gme-global-node', 'by-global-node', 'ru-global-node',
     'mow-global-node', 'mow-local-node', 'local node',
   ],
+  uplink: 'uplink',
   scan: 'Просканировать сеть',
   scanning: 'Сканирую…',
   hack: 'Взломать',

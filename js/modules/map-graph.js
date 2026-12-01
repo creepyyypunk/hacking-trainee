@@ -42,11 +42,12 @@ export function createGraph(root, { onSelect, onFrame }) {
     links = [];
   }
 
-  // delay — через сколько мс узел проявится
-  function addNode(data, label, delay = 0) {
+  // delay — через сколько мс узел проявится; from — id узла, из которого он вылетит на своё место
+  function addNode(data, label, { delay = 0, from } = {}) {
     const el = document.createElement('button');
     el.type = 'button';
     el.className = `map-node is-${data.type}`;
+    el.classList.toggle('is-small', Boolean(data.small));
     el.dataset.id = data.id;
     el.style.setProperty('--delay', `${delay}ms`);
     el.innerHTML = `
@@ -62,6 +63,7 @@ export function createGraph(root, { onSelect, onFrame }) {
       pos: { x: 0, y: 0 },
       dragging: false,
       moved: false,
+      gap: data.small ? GRAPH.linkGapSmall : GRAPH.linkGap,
       sway: [0, 1].map(() => ({
         px: random(GRAPH.swayPx),
         speed: (Math.PI * 2) / random(GRAPH.swayMs),
@@ -71,6 +73,11 @@ export function createGraph(root, { onSelect, onFrame }) {
     nodes.set(data.id, node);
     setLabel(data.id, label);
     placeHome(node);
+    const center = nodes.get(from);
+    if (center) {
+      node.off.x = center.home.x + center.off.x - node.home.x;
+      node.off.y = center.home.y + center.off.y - node.home.y;
+    }
     makeNodeDraggable(node);
     // После перетаскивания браузер шлёт click — он не должен считаться нажатием
     el.addEventListener('click', () => {
@@ -90,7 +97,7 @@ export function createGraph(root, { onSelect, onFrame }) {
     links.push({ a: nodes.get(a), b: nodes.get(b), line });
   }
 
-  // hidden — узел скрыт: название глитчит, вместо IP — смаз
+  // hidden — узел скрыт: название глитчит; ip: null — вместо адреса смаз
   function setLabel(id, { name, ip, iconName, hidden }) {
     const { el } = nodes.get(id);
     const nameEl = el.querySelector('.node-name');
@@ -98,7 +105,7 @@ export function createGraph(root, { onSelect, onFrame }) {
     nameEl.textContent = name;
     nameEl.dataset.text = name;
     nameEl.classList.toggle('glitch-soft', hidden);
-    el.querySelector('.node-ip').replaceChildren(hidden ? createSmear(IP_LENGTH) : ip);
+    el.querySelector('.node-ip').replaceChildren(ip ?? createSmear(IP_LENGTH));
   }
 
   // ---------- Перетаскивание ----------
@@ -163,13 +170,14 @@ export function createGraph(root, { onSelect, onFrame }) {
     const dy = b.pos.y - a.pos.y;
     const length = Math.hypot(dx, dy) || 1;
     // Линия не заходит под плитки узлов
-    const gap = Math.min(GRAPH.linkGap, length / 2);
-    const ux = (dx / length) * gap;
-    const uy = (dy / length) * gap;
-    line.setAttribute('x1', a.pos.x + ux);
-    line.setAttribute('y1', a.pos.y + uy);
-    line.setAttribute('x2', b.pos.x - ux);
-    line.setAttribute('y2', b.pos.y - uy);
+    const gapA = Math.min(a.gap, length / 2);
+    const gapB = Math.min(b.gap, length / 2);
+    const ux = dx / length;
+    const uy = dy / length;
+    line.setAttribute('x1', a.pos.x + ux * gapA);
+    line.setAttribute('y1', a.pos.y + uy * gapA);
+    line.setAttribute('x2', b.pos.x - ux * gapB);
+    line.setAttribute('y2', b.pos.y - uy * gapB);
   }
 
   let last = now();

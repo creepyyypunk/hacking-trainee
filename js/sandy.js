@@ -37,6 +37,7 @@ let placement = null;      // { anchor, placement }, у которого сей�
 let side = null;           // с какой стороны от цели: от неё и пляшет текст
 let task = 0;              // номер текущей реплики: старые по нему понимают, что их заменили
 let talking = null;        // промис последнего комментария
+let said = null;           // { raw, id } — последний комментарий и номер его реплики
 let moveId = 0;            // номер переезда: новый отменяет прошлый
 let moving = null;         // текущая анимация переезда
 let computing = null;      // { end } — идёт «вычисление»
@@ -112,6 +113,7 @@ export function reset() {
   endCompute();
   clearText();
   talking = null;
+  said = null;
   stopChoice?.();
   stopChoice = null;
   $('sandy-choices').replaceChildren();
@@ -226,13 +228,17 @@ function nextClick() {
 // тогда держится меньше и не гаснет.
 // data — значения для {ключей} в тексте.
 export function comment(raw, { hasNext, data } = {}) {
-  talking = runComment(toLine(raw, data), hasNext);
+  talking = runComment(raw, toLine(raw, data), hasNext);
   return talking;
 }
 
-async function runComment(line, hasNext) {
+// Текст именно этой реплики сейчас на экране
+export const isSaying = (raw) => !body.hidden && said?.raw === raw && said.id === task;
+
+async function runComment(raw, line, hasNext) {
   if (scriptActive || computing) return;
   const id = ++task;
+  said = { raw, id };
   onAdvance = null;
   if (line.anchor) {
     hideBody();
@@ -541,10 +547,15 @@ function findPlace({ anchor, placement: wanted = 'bottom' }) {
 }
 
 // Встать к цели. Её ещё нет (слой карты меняется) — немного подождать, потом остаться на месте
-async function goTo(spot) {
+// (orHome — не ждать и вернуться домой)
+async function goTo(spot, { orHome = false } = {}) {
   const id = ++moveId;
   const start = now();
   let place = findPlace(spot);
+  if (!place && orHome) {
+    await goHomeSmoothly();
+    return;
+  }
   while (!place && now() - start < TARGET_WAIT_MS) {
     await wait(80);
     if (id !== moveId) return;
@@ -561,9 +572,9 @@ function goHomeSmoothly() {
 }
 
 // Место на новом шаге: у его цели, а если её нет — дома
-export async function stand(spot) {
+export async function stand(spot, options) {
   if (scriptActive) return;
-  await (spot?.anchor ? goTo(spot) : goHomeSmoothly());
+  await (spot?.anchor ? goTo(spot, options) : goHomeSmoothly());
 }
 
 async function moveTo(next) {

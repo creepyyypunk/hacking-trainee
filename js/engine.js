@@ -12,7 +12,7 @@ import * as map from './modules/map.js';
 import * as sandy from './sandy.js';
 import * as screens from './screens.js';
 import { loadState, saveState } from './store.js';
-import { comments, story } from './story.js';
+import { comments, mapTexts, story } from './story.js';
 import { pick } from './text.js';
 
 const HINT_LINES = 2;   // на скольких первых репликах висит «клик — дальше»
@@ -27,9 +27,10 @@ let current = null; // текущий шаг
 let running = false;
 let runId = 0;      // номер прохода: старый после прыжка узнаёт, что его заменили
 let offAwaited = null;
+let spot = null;    // { anchor, placement } — где Сэнди сейчас место на этом шаге
 
-// То, что доступно в onEnter/onDone
-const api = { comment: sandy.comment, compute: sandy.compute, emit };
+// То, что доступно в onEnter/onDone/onAvatarClick
+const api = { comment: sandy.comment, compute: sandy.compute, isSaying: sandy.isSaying, emit };
 
 export const getCurrent = () => current;
 
@@ -131,6 +132,7 @@ async function play(first) {
 
 async function runStep(step, live) {
   current = step;
+  spot = step;
   sandy.endCompute();
   // «welcome back» — не место в сценарии, прогресс не трогает
   if (!step.aside) saveState({ step: step.id, stepDone: false });
@@ -178,9 +180,11 @@ async function runTalk(step, live) {
   if (step.intro) return;
   const lines = step.lines ?? [];
   const isCurrent = () => current === step;
-  await live(sandy.stand(lines[0]?.anchor ? lines[0] : step));
+  if (lines[0]?.anchor) [spot] = lines;
+  await live(sandy.stand(spot));
   for (const [i, line] of lines.entries()) {
     if (!isCurrent()) return;
+    if (line.anchor) spot = line;
     await live(sandy.comment(line, { hasNext: () => isCurrent() && i < lines.length - 1 }));
     await live(sandy.untilQuiet()); // её могла перебить реакция
   }
@@ -237,11 +241,24 @@ function findComment(name) {
   return pick(fitting, key); // список каждый раз новый — помним по ключу
 }
 
+// ---------- Слои карты ----------
+
+// Ушли на другой слой — Сэнди ждёт дома, вернулись — снова у своей цели
+on('*', (name) => {
+  if (!running || !name.startsWith('map:layer:')) return;
+  // Шаг ждал как раз этого: куда встать, решит следующий
+  if (current?.mode === 'free' && name !== current.waitFor) sandy.stand(spot, { orHome: true });
+});
+
+// Карта открыта, но не на том слое, где идёт шаг
+const isAstray = ({ layer }) => Boolean(layer) && map.isOpen() && map.getLayer() !== layer;
+
 // ---------- Клик по аватару ----------
 
 // Особое действие шага или напоминание, что делать
 on('sandy:click', () => {
   if (!running || !current) return;
-  if (current.onAvatarClick) current.onAvatarClick(api);
+  if (isAstray(current)) emit(`map:astray:${current.layer}`, { layer: mapTexts.layers[current.layer] });
+  else if (current.onAvatarClick) current.onAvatarClick(api);
   else if (current.objective) sandy.comment(current.objective);
 });
