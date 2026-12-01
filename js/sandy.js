@@ -1,20 +1,30 @@
-// Сэнди: аватар с эмоциями, печать текста, режимы script и comment, выбор вариантов.
+// Сэнди: аватар с эмоциями, печать текста, режимы comment и script, «вычисляет», выбор вариантов.
 
-import { animate, finished, loop, now, wait } from './clock.js';
+import { emit } from './bus.js';
+import { after, animate, every, finished, loop, now, wait } from './clock.js';
+import { JUNK, makeCodeLine } from './data/breach-code.js';
 import { clampToScreen, makeDraggable } from './drag.js';
-import { fadeOut } from './effects.js';
+import { fadeOut, shake } from './effects.js';
 import { resetSpotlight, showSpotlight } from './spotlight.js';
 import { loadState, saveState } from './store.js';
+import { toLine } from './text.js';
 
 const CHAR_MS = 30;          // печать: мс на символ
 const COMMENT_MIN_MS = 3000; // сколько держится комментарий
 const COMMENT_CHAR_MS = 60;
+const NEXT_MIN_MS = 2500;    // …и сколько, если за ним сразу следующий
+const NEXT_CHAR_MS = 55;
+const TARGET_WAIT_MS = 1000; // сколько ждём цель, которой ещё нет на экране
+const CODE_MS = 80;          // «вычисляет»: новая строка кода
+const CODE_ROWS = 3;
+const CODE_JUNK = 0.22;      // доля мусорных символов с glitch
 const NEAR_PX = 300;         // ближе — плавный переезд, дальше — телепорт
 const MOVE_MS = 400;
 const SIZE = 44;             // аватар
 const GAP = 14;              // от аватара до текста
-const TEXT_WIDTH = 320;      // как max-width у .sandy-body
+const TEXT_WIDTH = 320;      // ширина текста: не больше этого
 const EDGE = 12;             // отступ текста от края экрана
+const TEXT_ROOM = 220;       // …и не меньше: нет столько сбоку — текст с другой стороны
 
 const $ = (id) => document.getElementById(id);
 
@@ -23,9 +33,13 @@ let body;
 let pos = { x: 0, y: 0 };  // где сейчас аватар
 let userPos = null;        // куда его поставил пользователь
 let scriptActive = false;
-let placement = null;      // anchor/placement текущей script-реплики (для resize)
+let placement = null;      // { anchor, placement }, у которого сейчас стоит (для resize); null — сама по себе
+let side = null;           // с какой стороны от цели: от неё и пляшет текст
 let task = 0;              // номер текущей реплики: старые по нему понимают, что их заменили
+let talking = null;        // промис последнего комментария
+let moveId = 0;            // номер переезда: новый отменяет прошлый
 let moving = null;         // текущая анимация переезда
+let computing = null;      // { end } — идёт «вычисление»
 let onAdvance = null;      // что сделает клик/Enter/пробел в script-режиме
 let stopChoice = null;     // снимает слушатели показанного выбора
 
@@ -42,14 +56,22 @@ export function initSandy() {
     getPos: () => pos,
     getSize: () => ({ width: SIZE, height: SIZE }),
     setPos,
-    onStart: () => moving?.cancel(),
+    onStart() {
+      moveId += 1; // поставили сюда — сама уже никуда не едет
+      moving?.cancel();
+      placement = null;
+      side = null;
+    },
     onEnd: (end) => {
       userPos = end;
       saveState({ sandyPos: end });
     },
   });
 
-  face.addEventListener('click', advance);
+  face.addEventListener('click', () => {
+    if (scriptActive) advance();
+    else if (!computing) emit('sandy:click'); // что показать, решает движок
+  });
   $('script-layer').addEventListener('click', advance);
   window.addEventListener('keydown', (event) => {
     if (!scriptActive || event.repeat) return;
@@ -61,7 +83,7 @@ export function initSandy() {
 
   window.addEventListener('resize', () => {
     userPos = clampToScreen(userPos, { width: SIZE, height: SIZE });
-    setPos(scriptActive && placement ? findPlace(placement) ?? pos : clampToScreen(pos, { width: SIZE, height: SIZE }));
+    setPos((placement && findPlace(placement)) ?? clampToScreen(placement ? pos : userPos, { width: SIZE, height: SIZE }));
   });
 }
 
@@ -87,7 +109,9 @@ function advance() {
 
 // Молчит, спрятана, на своём месте. Незаконченная реплика уже никогда не завершится.
 export function reset() {
+  endCompute();
   clearText();
+  talking = null;
   stopChoice?.();
   stopChoice = null;
   $('sandy-choices').replaceChildren();
@@ -98,6 +122,8 @@ export function reset() {
   resetSpotlight();
   scriptActive = false;
   placement = null;
+  side = null;
+  moveId += 1;
   moving = null;
   setEmotion('normal');
   goHome();
@@ -124,9 +150,10 @@ export function skipLine() {
 // Меняется с каждой новой репликой
 export const getLineNumber = () => task;
 
-// off (не на экране) | script | comment | idle (молчит)
+// off (не на экране) | script | compute | comment | idle (молчит)
 export function getMode() {
   if (!root.offsetParent) return 'off';
+  if (computing) return 'compute';
   if (scriptActive) return 'script';
   return body.hidden ? 'idle' : 'comment';
 }
@@ -136,18 +163,19 @@ export function getMode() {
 export function beginScript() {
   if (scriptActive) return;
   scriptActive = true;
+  endCompute();
   clearText();
   $('desktop-ui').inert = true;
   $('script-layer').hidden = false;
   showSpotlight(null);
 }
 
-export async function endScript() {
+// stay — домой не возвращаться: следующий шаг всё равно позовёт к своей цели
+export async function endScript({ stay = false } = {}) {
   clearText();
-  placement = null;
   const layer = $('script-layer');
   const fading = fadeOut(layer, 250);
-  await Promise.all([fading, moveTo(userPos)]);
+  await Promise.all([fading, stay ? null : goHomeSmoothly()]);
   layer.hidden = true;
   layer.getAnimations().forEach((animation) => animation.cancel());
   setEmotion('normal');
@@ -156,11 +184,12 @@ export async function endScript() {
 }
 
 // Завершается, когда игрок нажал «дальше» или выбрал вариант
-export async function sayScript(line) {
+export async function sayScript({ choice, hint, spotlight, ...raw }) {
+  const line = toLine(raw);
   const id = ++task;
   onAdvance = null;
   hideBody();
-  showSpotlight(line.spotlight);
+  showSpotlight(spotlight);
   setEmotion(line.emotion);
 
   prepareText(line.text);
@@ -172,11 +201,11 @@ export async function sayScript(line) {
 
   await typeLine(id);
 
-  if (line.choice) {
-    await choose(line.choice);
+  if (choice) {
+    await choose(choice);
     return;
   }
-  $('sandy-hint').hidden = !line.hint;
+  $('sandy-hint').hidden = !hint;
   layoutBody();
   await nextClick();
   $('sandy-hint').hidden = true;
@@ -193,21 +222,109 @@ function nextClick() {
 
 // ---------- Режим comment ----------
 
-// Завершается, когда комментарий погас или его заменили
-export async function comment(line) {
-  if (scriptActive) return;
+// Завершается, когда комментарий погас или его заменили. hasNext() → true, когда за ним сразу следующий:
+// тогда держится меньше и не гаснет.
+// data — значения для {ключей} в тексте.
+export function comment(raw, { hasNext, data } = {}) {
+  talking = runComment(toLine(raw, data), hasNext);
+  return talking;
+}
+
+async function runComment(line, hasNext) {
+  if (scriptActive || computing) return;
   const id = ++task;
+  onAdvance = null;
+  if (line.anchor) {
+    hideBody();
+    await goTo(line);
+    if (id !== task) return;
+  }
   resetBody();
   setEmotion(line.emotion);
   prepareText(line.text);
   await typeLine(id);
+  if (id !== task) return;
 
-  await wait(Math.max(COMMENT_MIN_MS, COMMENT_CHAR_MS * line.text.length));
+  const { length } = line.text;
+  if (hasNext?.()) {
+    await wait(Math.max(NEXT_MIN_MS, NEXT_CHAR_MS * length));
+    if (id !== task || hasNext()) return;
+  } else {
+    await wait(Math.max(COMMENT_MIN_MS, COMMENT_CHAR_MS * length));
+  }
   if (id !== task) return;
   await fadeOut(body, 500); // новая реплика отменяет угасание
   if (id !== task) return;
   clearText();
   setEmotion('normal');
+}
+
+// Договорила всё, что начала: и свою реплику, и реакции, которые её перебили
+export async function untilQuiet() {
+  let last = null;
+  while (last !== talking) {
+    last = talking;
+    await last;
+  }
+}
+
+// ---------- «Вычисляет» ----------
+
+// Вместо текста — бегущий код, в визоре — сканер; с glitch — ещё мусор и подёргивания.
+// Через ms (или раньше, если начался новый шаг) — обратно к обычному режиму.
+export function compute(ms, { glitch = false } = {}) {
+  if (scriptActive) return Promise.resolve();
+  endCompute();
+  clearText();
+
+  const rows = Array.from({ length: CODE_ROWS }, () => codeRow(glitch));
+  const draw = () => $('sandy-code').replaceChildren(...rows);
+  setEmotion('computing');
+  root.classList.add('is-computing');
+  root.classList.toggle('is-glitchy', glitch);
+  body.classList.add('is-code');
+  $('sandy-code').hidden = false;
+  body.hidden = false;
+  draw();
+  layoutBody();
+
+  return new Promise((resolve) => {
+    const stopFeed = every(CODE_MS, () => {
+      rows.shift();
+      rows.push(codeRow(glitch));
+      draw();
+    });
+    const stopTimer = after(ms, endCompute);
+    computing = {
+      end() {
+        stopFeed();
+        stopTimer();
+        resolve();
+      },
+    };
+  });
+}
+
+export function endCompute() {
+  if (!computing) return;
+  computing.end();
+  computing = null;
+  root.classList.remove('is-computing', 'is-glitchy');
+  body.classList.remove('is-code');
+  $('sandy-code').hidden = true;
+  hideBody();
+  setEmotion('normal');
+}
+
+// С glitch часть символов — мусор, часть строк — «битые»
+function codeRow(glitch) {
+  const row = document.createElement('span');
+  const spoil = (ch) => (Math.random() < CODE_JUNK ? JUNK[Math.floor(Math.random() * JUNK.length)] : ch);
+  const text = makeCodeLine(!glitch);
+  const roll = Math.random();
+  row.textContent = glitch ? [...text].map(spoil).join('') : text;
+  if (glitch && roll < 0.4) row.className = roll < 0.25 ? 'is-bad' : 'is-torn';
+  return row;
 }
 
 // ---------- Текст ----------
@@ -282,7 +399,7 @@ async function choose(options) {
       return picked.id;
     }
     // Нажали то, что нажимать не надо: реакция, и вариант становится «правильным»
-    const { reaction } = picked;
+    const reaction = toLine(picked.reaction);
     picked.text = picked.becomes;
     picked.runaway = false;
     picked.reaction = null;
@@ -361,26 +478,35 @@ function farSpot({ clientX, clientY }, { width, height }) {
 
 // ---------- Положение ----------
 
-function setPos(next) {
-  pos = next;
+function setPos({ x, y }) {
+  pos = { x, y };
   root.style.transform = `translate(${pos.x}px, ${pos.y}px)`;
   layoutBody();
 }
 
-// Текст справа от аватара; не помещается — слева. По вертикали не выходит за экран.
+// Текст справа от аватара; совсем нет места — слева. По вертикали не выходит за экран.
+// Стоит слева от цели — текст тоже влево, стоит над ней — растёт вверх: цель не закрываем.
 function layoutBody() {
   if (body.hidden) return;
+  // Места с нужной стороны мало, но читать можно — текст просто станет уже
+  const room = { right: window.innerWidth - EDGE - pos.x - SIZE - GAP, left: pos.x - GAP - EDGE };
+  const [first, second] = side === 'left' ? ['left', 'right'] : ['right', 'left'];
+  const chosen = room[first] >= TEXT_ROOM ? first : second;
+  body.style.maxWidth = `${Math.min(TEXT_WIDTH, Math.max(TEXT_ROOM, room[chosen]))}px`;
   const { offsetWidth: width, offsetHeight: height } = body;
-  const fitsRight = pos.x + SIZE + GAP + width + EDGE <= window.innerWidth;
-  const top = Math.min(Math.max(pos.y, EDGE), Math.max(EDGE, window.innerHeight - EDGE - height));
+  const toLeft = chosen === 'left';
+  const wanted = side === 'top' ? pos.y + SIZE - height : pos.y;
+  const top = Math.min(Math.max(wanted, EDGE), Math.max(EDGE, window.innerHeight - EDGE - height));
 
-  body.style.left = `${fitsRight ? SIZE + GAP : -GAP - width}px`;
+  body.style.left = `${toLeft ? -GAP - width : SIZE + GAP}px`;
   body.style.top = `${top - pos.y}px`;
-  body.classList.toggle('is-left', !fitsRight);
+  body.classList.toggle('is-left', toLeft);
 }
 
-// Куда встать, чтобы оказаться рядом с anchor
-function findPlace({ anchor, placement: side = 'bottom' }) {
+const OPPOSITE = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
+
+// Куда встать, чтобы оказаться рядом с anchor: { x, y, side }. Цели нет или она не видна — null
+function findPlace({ anchor, placement: wanted = 'bottom' }) {
   if (anchor === 'center') {
     // Ширина группы фиксированная — чтобы от реплики к реплике Сэнди не ёрзала
     return {
@@ -388,42 +514,86 @@ function findPlace({ anchor, placement: side = 'bottom' }) {
       y: window.innerHeight / 2 - SIZE,
     };
   }
-  const target = document.querySelector(anchor);
-  if (!target) return null;
+  const rect = [...document.querySelectorAll(anchor)]
+    .map((el) => el.getBoundingClientRect())
+    .find(({ width }) => width > 0);
+  if (!rect) return null;
 
-  const rect = target.getBoundingClientRect();
   const distance = 24;
   const centerX = rect.left + rect.width / 2 - SIZE / 2;
   const centerY = rect.top + rect.height / 2 - SIZE / 2;
-  const place = {
+  const spots = {
     top: { x: centerX, y: rect.top - distance - SIZE },
     bottom: { x: centerX, y: rect.bottom + distance },
     left: { x: rect.left - distance - SIZE, y: centerY },
     right: { x: rect.right + distance, y: centerY },
-  }[side];
-  return clampToScreen(place, { width: SIZE, height: SIZE });
+  };
+  // У края экрана прижало бы прямо к цели, а сбоку ещё и не влез бы текст — тогда другая сторона
+  const fits = ({ x, y, side: name }) => {
+    if (name === 'left') return x - GAP - TEXT_ROOM >= EDGE && x + SIZE < rect.left;
+    if (name === 'right') return x + SIZE + GAP + TEXT_ROOM + EDGE <= window.innerWidth && x > rect.right;
+    return name === 'top' ? y + SIZE < rect.top : y > rect.bottom;
+  };
+  const places = [...new Set([wanted, OPPOSITE[wanted], ...Object.keys(spots)])].map((name) => ({
+    ...clampToScreen(spots[name], { width: SIZE, height: SIZE }), side: name,
+  }));
+  return places.find(fits) ?? places[0];
+}
+
+// Встать к цели. Её ещё нет (слой карты меняется) — немного подождать, потом остаться на месте
+async function goTo(spot) {
+  const id = ++moveId;
+  const start = now();
+  let place = findPlace(spot);
+  while (!place && now() - start < TARGET_WAIT_MS) {
+    await wait(80);
+    if (id !== moveId) return;
+    place = findPlace(spot);
+  }
+  if (!place) return;
+  placement = spot;
+  await moveTo(place);
+}
+
+function goHomeSmoothly() {
+  placement = null;
+  return moveTo(userPos);
+}
+
+// Место на новом шаге: у его цели, а если её нет — дома
+export async function stand(spot) {
+  if (scriptActive) return;
+  await (spot?.anchor ? goTo(spot) : goHomeSmoothly());
 }
 
 async function moveTo(next) {
+  const id = ++moveId;
+  const from = getComputedStyle(root).transform;
+  moving?.cancel();
+  side = next.side ?? null;
   const distance = Math.hypot(next.x - pos.x, next.y - pos.y);
-  if (distance < 1) return;
+  if (distance < 1) {
+    layoutBody();
+    return;
+  }
 
   if (distance >= NEAR_PX) {
     await glitchOut();
+    if (id !== moveId) return;
     setPos(next);
     await glitchIn();
     return;
   }
 
-  const from = root.style.transform;
   setPos(next);
-  moving = animate(
+  const ride = animate(
     root,
     { transform: [from, root.style.transform] },
     { duration: MOVE_MS, easing: 'cubic-bezier(.4, 0, .2, 1)' },
   );
-  await finished(moving); // доехала или отменили перетаскиванием
-  moving = null;
+  moving = ride;
+  await finished(ride); // доехала или отменили перетаскиванием
+  if (moving === ride) moving = null;
 }
 
 const glitchOut = () => glitchFace('is-glitch-out', 150);
@@ -437,7 +607,7 @@ async function glitchFace(className, ms) {
 }
 
 // ---------- Лицо ----------
-// Пиксельная заглушка: глаза 5×5 в визоре. TODO: заменить на спрайты из assets/sandy/
+// Пиксельная заглушка: глаза 5×5 в визоре, причёска — в index.html. TODO: заменить на спрайты из assets/sandy/
 // Один рисунок — правый глаз зеркальный; два — левый и правый отдельно.
 
 const EYES = {
@@ -451,9 +621,20 @@ const EYES = {
   angry: [['#....', '###..', '#####', '.###.', '.....']],
 };
 
-export const EMOTIONS = Object.keys(EYES);
+// Вместо глаз — бегущий сканер
+const SCANNER = `
+  <rect class="sandy-scan-track" x="3.5" y="10.6" width="15" height=".8"/>
+  <rect class="sandy-scan" x="3.5" y="8.5" width="3.5" height="5"/>`;
+
+export const EMOTIONS = [...Object.keys(EYES), 'computing'];
 
 export function setEmotion(name = 'normal') {
+  if (name === 'angry') shake($('sandy-face'), 4, 420);
+  if (name === 'computing') {
+    $('sandy').dataset.emotion = name;
+    $('sandy-eyes').innerHTML = SCANNER;
+    return;
+  }
   const [left, right = left.map((row) => [...row].reverse().join(''))] = EYES[name] ?? EYES.normal;
   $('sandy').dataset.emotion = name;
   $('sandy-eyes').innerHTML = eyeRects(left, 4) + eyeRects(right, 13);

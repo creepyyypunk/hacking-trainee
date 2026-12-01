@@ -4,7 +4,9 @@
    3. CRT-включение      — .crt-on
    4. разрыв экрана      — .tear
    5. сканлайны          — .scanlines (и .scanlines-fade для плавного ухода)
-   6. штамп              — .stamp */
+   6. штамп              — .stamp
+   7. лёгкий глитч       — .glitch-soft (постоянный, названия скрытых сетей)
+   8. «глитч-смаз»       — .smear (js/smear.js, любые скрытые данные) */
 
 /* ---------- 1. Глитч ----------
    Нужен data-text с той же строкой: из него делаются две цветные копии. */
@@ -129,4 +131,118 @@
 @keyframes stamp-slam {
   from { opacity: 0; transform: scale(2.8); }
   to   { opacity: 1; transform: none; }
+}
+
+/* ---------- 7. Лёгкий постоянный глитч ----------
+   Названия скрытых сетей. Нужен data-text, как у .glitch. */
+.glitch-soft {
+  position: relative;
+  color: var(--danger);
+  animation: soft-base calc(3.7s * var(--time)) steps(1) infinite;
+}
+.glitch-soft::before, .glitch-soft::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  text-shadow: none;
+  pointer-events: none;
+}
+/* Полосы вспыхивают на миг: постоянная выглядела бы зачёркиванием */
+.glitch-soft::before { color: #FF8F92; animation: soft-a calc(2.3s * var(--time)) steps(1) infinite; }
+.glitch-soft::after  { color: #C93A3F; animation: soft-b calc(2.9s * var(--time)) steps(1) infinite; }
+@keyframes soft-base {
+  0%, 100% { transform: none; opacity: 1; }
+  12% { transform: translateX(1px); }
+  15% { transform: none; }
+  31% { transform: translateX(1px) skewX(-6deg); }
+  34% { transform: none; opacity: .7; }
+  37% { opacity: 1; }
+  56% { transform: translateY(1px); }
+  58% { transform: none; }
+  72% { transform: translateX(-2px); }
+  75% { transform: skewX(5deg); }
+  78% { transform: none; }
+}
+@keyframes soft-a {
+  0%, 100% { opacity: 0; }
+  14% { opacity: .9; clip-path: inset(0 0 58% 0); transform: translateX(-2px); }
+  18% { opacity: 0; }
+  41% { opacity: .9; clip-path: inset(52% 0 0 0); transform: translateX(4px); }
+  44% { clip-path: inset(0 0 40% 0); transform: translateX(-3px); }
+  47% { opacity: 0; }
+  80% { opacity: .8; clip-path: inset(0 0 50% 0); transform: translateX(3px); }
+  84% { opacity: 0; }
+}
+@keyframes soft-b {
+  0%, 100% { opacity: 0; }
+  24% { opacity: .9; clip-path: inset(46% 0 0 0); transform: translateX(-4px); }
+  28% { opacity: 0; }
+  60% { opacity: .9; clip-path: inset(0 0 55% 0); transform: translateX(5px); }
+  63% { clip-path: inset(60% 0 0 0); transform: translateX(-2px); }
+  66% { opacity: 0; }
+}
+
+/* ---------- 8. «Глитч-смаз» ----------
+   Любые скрытые данные (js/smear.js): туман из мусорных символов и два слоя сорванных полос. */
+.smear {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+  width: calc(var(--len) * 1ch);
+  max-width: 100%;
+  height: 1.5em;
+  color: var(--danger);
+  font-family: var(--mono);
+  vertical-align: bottom;
+  user-select: none;
+  /* Мягкие края: ровного прямоугольника быть не должно */
+  mask-image: linear-gradient(to right, transparent, #000 7%, #000 78%, transparent);
+}
+.smear::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(closest-side, rgb(229 72 77 / .5), transparent) 0 40% / 46% 80% no-repeat,
+    radial-gradient(closest-side, rgb(229 72 77 / .38), transparent) 55% 80% / 30% 90% no-repeat,
+    radial-gradient(closest-side, rgb(229 72 77 / .44), transparent) 100% 20% / 38% 70% no-repeat;
+  animation: smear-blot calc(3.1s * var(--time)) steps(9) calc(var(--shift) * var(--time)) infinite alternate;
+}
+.smear > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  line-height: 1.5em;
+  white-space: pre;
+  text-shadow: none;
+}
+.smear-fog {
+  filter: blur(2.2px);
+  animation: smear-fog calc(2.6s * var(--time)) steps(8) calc(var(--shift) * var(--time)) infinite alternate;
+}
+.smear-cut {
+  filter: blur(.6px);
+  opacity: .8;
+  animation: smear-cut calc(1.9s * var(--time)) steps(1) calc(var(--shift) * var(--time)) infinite;
+}
+.smear-cut + .smear-cut { color: #FF8F92; animation-duration: calc(2.7s * var(--time)); animation-direction: reverse; }
+@keyframes smear-blot {
+  from { background-position: 0 40%, 55% 80%, 100% 20%; }
+  to   { background-position: 60% 70%, 10% 10%, 70% 100%; }
+}
+@keyframes smear-fog {
+  from { transform: translateX(0) scaleY(1.15); }
+  to   { transform: translateX(-8ch) scaleY(.8); }
+}
+@keyframes smear-cut {
+  0%, 100% { clip-path: inset(12% 0 64% 0); transform: translateX(-1ch) skewX(-18deg); }
+  9%  { clip-path: inset(58% 0 20% 0); transform: translateX(-5.4ch); }
+  21% { clip-path: inset(34% 0 52% 0); transform: translateX(-2.2ch) skewX(24deg) scaleX(1.2); }
+  30% { clip-path: inset(70% 0 12% 0); transform: translateX(-7ch); }
+  44% { clip-path: inset(22% 0 40% 0); transform: translateX(-3.6ch) skewX(-30deg); }
+  52% { clip-path: inset(80% 0 6% 0); transform: translateX(-1.4ch) scaleX(1.4); }
+  66% { clip-path: inset(8% 0 80% 0); transform: translateX(-6ch) skewX(14deg); }
+  78% { clip-path: inset(46% 0 30% 0); transform: translateX(-4.3ch); }
+  90% { clip-path: inset(28% 0 58% 0); transform: translateX(-.4ch) skewX(-12deg); }
 }

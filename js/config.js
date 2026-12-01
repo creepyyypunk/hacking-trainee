@@ -7,7 +7,7 @@ export const APP_TITLE = 'HACKING TRAINEE · v1.0 › Бульбик';
 // danger — заблокированная вкладка рисуется с красной обводкой и замком
 export const TABS = [
   { id: 'map', title: 'Сетевая карта' },
-  { id: 'builder', title: 'Конструктор' },
+  { id: 'builder', title: 'Мультитул' },
   { id: 'decrypt', title: 'Дешифратор' },
   { id: 'telegram', title: 'Телеграм' },
   { id: 'geranka', title: 'Геранька', danger: true },

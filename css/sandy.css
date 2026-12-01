@@ -24,8 +24,11 @@
 .spotlight.is-empty { box-shadow: 0 0 0 9999px rgb(0 0 0 / .55); }
 
 /* ---------- Сэнди ---------- */
-/* Нулевой блок: позицию задаёт transform, отсчёт — левый верхний угол аватара */
+/* Нулевой блок: позицию задаёт transform, отсчёт — левый верхний угол аватара.
+   --tone — основной цвет, --tone-2 — акценты */
 .sandy-root {
+  --tone: var(--pink);
+  --tone-2: var(--accent);
   position: absolute;
   top: 0;
   left: 0;
@@ -33,6 +36,9 @@
   width: 0;
   height: 0;
 }
+.sandy-root[data-emotion="angry"] { --tone: var(--danger); --tone-2: var(--danger); }
+/* Вычисляет — видна и поверх помех проброса (z-index 45) */
+.sandy-root.is-computing { z-index: 46; }
 
 .sandy-face {
   width: 44px;
@@ -52,25 +58,54 @@
 
 .sandy-face svg {
   display: block;
+  overflow: hidden;
   width: 44px;
   height: 44px;
-  background: var(--panel);
-  border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--tone) 9%, var(--panel));
+  border: 2px solid var(--tone);
   border-radius: 50%;
   box-shadow: 0 2px 10px rgb(0 0 0 / .4);
+  transition: border-color calc(.15s * var(--time)), background-color calc(.15s * var(--time));
+  animation: sandy-rgb calc(19.4s * var(--time)) steps(1) infinite;
 }
+/* Редкий RGB-сдвиг: вспышки через 5–8 с (5.2, 11, 18.2 с от начала) */
+@keyframes sandy-rgb {
+  0%, 26.8%, 27.8%, 56.6%, 57.7%, 93.8%, 95%, 100% { filter: none; transform: none; }
+  27%, 57%, 94% { filter: drop-shadow(3px 0 var(--pink)) drop-shadow(-3px 0 var(--accent)); transform: translateX(-1px); }
+  27.3%, 94.3% { filter: drop-shadow(-4px 1px var(--pink)) drop-shadow(3px -1px var(--accent)); transform: translateX(2px) skewX(-6deg); }
+  27.6%, 57.4%, 94.7% { filter: drop-shadow(2px 0 var(--accent)) drop-shadow(-2px 0 var(--pink)); transform: none; }
+}
+.sandy-hair { fill: var(--tone); shape-rendering: crispEdges; }
+.sandy-strand, .sandy-lamps { fill: var(--tone-2); shape-rendering: crispEdges; }
 .sandy-visor { fill: var(--void); }
 .sandy-eyes {
-  fill: var(--accent);
+  fill: var(--tone);
   shape-rendering: crispEdges;
   transform-box: fill-box;
   transform-origin: center;
   animation: sandy-blink calc(5.2s * var(--time)) linear infinite;
 }
-.sandy-root[data-emotion="angry"] .sandy-eyes { fill: var(--warn); }
 @keyframes sandy-blink {
   0%, 44%, 47%, 92%, 95%, 98%, 100% { transform: none; }
   45.5%, 93.5%, 96.5% { transform: scaleY(.12); }
+}
+
+/* Вычисляет: в визоре бегает сканер */
+.sandy-root[data-emotion="computing"] .sandy-eyes { animation: none; }
+.sandy-scan-track { fill: var(--tone); opacity: .45; }
+.sandy-scan { fill: var(--tone-2); animation: sandy-scan calc(.7s * var(--time)) ease-in-out infinite alternate; }
+@keyframes sandy-scan { to { transform: translateX(11.5px); } }
+
+/* …и с glitch — подёргивается */
+.sandy-root.is-glitchy .sandy-float { animation: sandy-twitch calc(1.3s * var(--time)) steps(1) infinite; }
+@keyframes sandy-twitch {
+  0%, 12%, 34%, 41%, 63%, 70%, 88%, 100% { transform: none; clip-path: none; filter: none; }
+  8%  { transform: translateX(3px) skewX(-9deg); filter: drop-shadow(-3px 0 var(--accent)); }
+  30% { transform: translate(-4px, 1px); clip-path: inset(-4px -8px 38% -8px); }
+  37% { transform: translateX(2px) skewX(12deg); filter: drop-shadow(4px 0 var(--danger)); }
+  60% { transform: translateY(-2px) scaleX(1.12); clip-path: inset(22% -8px -4px -8px); }
+  66% { transform: translateX(-3px) skewX(7deg); filter: drop-shadow(3px 0 var(--accent)); }
+  84% { transform: translate(4px, -1px); clip-path: inset(-4px -8px 60% -8px); }
 }
 
 /* Телепорт: рвётся на полосы и гаснет / собирается обратно */
@@ -87,20 +122,29 @@
 /* Текст не ловит мышь: под ним всё остаётся кликабельным */
 .sandy-body {
   position: absolute;
-  width: max-content;
-  max-width: 320px;
+  width: max-content; /* max-width ставит sandy.js */
   pointer-events: none;
-  /* Плотная: текст читается и поверх полей конструктора */
+  /* Плотная: текст читается и поверх полей мультитула */
   text-shadow: 0 1px 2px #000, 0 0 4px rgb(0 0 0 / .95), 0 0 7px rgb(0 0 0 / .95), 0 0 12px rgb(0 0 0 / .9);
 }
 .sandy-name {
   margin-bottom: 2px;
-  color: var(--accent);
+  color: var(--tone);
   font: 500 10px/1.4 var(--mono);
   letter-spacing: .12em;
 }
 .sandy-text { font-size: 14px; line-height: 1.5; }
 .sandy-rest { opacity: 0; }
+
+/* Бегущий код вместо текста */
+.sandy-body.is-code { width: 240px; }
+.sandy-body.is-code.is-left { text-align: right; }
+.sandy-body.is-code .sandy-text { display: none; }
+.sandy-code { color: var(--muted); font: 400 10px/1.45 var(--mono); }
+.sandy-code span { display: block; overflow: hidden; white-space: pre; }
+.sandy-code span:last-child { color: var(--accent); }
+.sandy-code .is-bad { color: var(--danger); }
+.sandy-code .is-torn { color: var(--pink); transform: translateX(6px) skewX(-14deg); }
 
 /* Курсор нулевой ширины (inline, чтобы не рвал слово переносом) */
 .sandy-caret { position: relative; display: none; }
@@ -112,7 +156,7 @@
   bottom: .05em;
   width: 7px;
   height: 1.05em;
-  background: var(--accent);
+  background: var(--tone-2);
   animation: caret-blink calc(.8s * var(--time)) steps(1) infinite;
 }
 @keyframes caret-blink { 50% { opacity: 0; } }

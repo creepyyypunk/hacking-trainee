@@ -13,7 +13,7 @@ import * as sandy from './sandy.js';
 import * as screens from './screens.js';
 import { loadState, saveState } from './store.js';
 import { comments, story } from './story.js';
-import { fillText } from './text.js';
+import { pick } from './text.js';
 
 const HINT_LINES = 2;   // на скольких первых репликах висит «клик — дальше»
 const SKIP_LIMIT = 500; // страховка: «Пропустить» не крутится вечно
@@ -29,7 +29,7 @@ let runId = 0;      // номер прохода: старый после пры
 let offAwaited = null;
 
 // То, что доступно в onEnter/onDone
-const api = { pulseTab: desktop.pulseTab, comment: sandy.comment, emit };
+const api = { comment: sandy.comment, compute: sandy.compute, emit };
 
 export const getCurrent = () => current;
 
@@ -88,7 +88,6 @@ function stop() {
   current = null;
   offAwaited?.();
   offAwaited = null;
-  lastLines.clear();
   stopAll();
 }
 
@@ -132,6 +131,7 @@ async function play(first) {
 
 async function runStep(step, live) {
   current = step;
+  sandy.endCompute();
   // «welcome back» — не место в сценарии, прогресс не трогает
   if (!step.aside) saveState({ step: step.id, stepDone: false });
   emit(`step:start:${step.id}`);
@@ -142,27 +142,48 @@ async function runStep(step, live) {
   if (state.sandy) await live(sandy.showSandy());
   step.onEnter?.(api);
 
-  const lines = step.lines ?? [];
   if (step.mode === 'script') {
-    sandy.beginScript();
-    for (const [i, line] of lines.entries()) {
-      await live(sandy.sayScript({
-        ...line,
-        spotlight: line.spotlight ?? step.spotlight,
-        choice: i === lines.length - 1 ? step.choice : undefined,
-        hint: takeHint(),
-      }));
-    }
-    // Между двумя script-шагами подряд затемнение не мигает
-    if (nextOf(step)?.mode !== 'script') await live(sandy.endScript());
+    await runScript(step, live);
+    await live(awaited);
   } else {
-    for (const line of lines) await live(sandy.comment(line));
+    // Реплики ничего не ждут: шаг кончается по событию, а без него — когда всё сказано
+    const talk = runTalk(step, live);
+    await live(awaited ?? talk);
   }
 
-  await live(awaited);
   step.onDone?.(api);
   if (!step.aside) saveState({ stepDone: true });
   emit(`step:done:${step.id}`);
+}
+
+// Блокирующий режим: только экскурсия и вербовка этапа 2
+async function runScript(step, live) {
+  const lines = step.lines ?? [];
+  sandy.beginScript();
+  for (const [i, line] of lines.entries()) {
+    await live(sandy.sayScript({
+      ...line,
+      spotlight: line.spotlight ?? step.spotlight,
+      choice: i === lines.length - 1 ? step.choice : undefined,
+      hint: takeHint(),
+    }));
+  }
+  // Между двумя script-шагами подряд затемнение не мигает
+  const next = nextOf(step);
+  if (next?.mode !== 'script') await live(sandy.endScript({ stay: Boolean(next?.anchor) }));
+}
+
+// Обычный режим: Сэнди встаёт к цели шага и говорит, ничего не блокируя
+async function runTalk(step, live) {
+  if (step.intro) return;
+  const lines = step.lines ?? [];
+  const isCurrent = () => current === step;
+  await live(sandy.stand(lines[0]?.anchor ? lines[0] : step));
+  for (const [i, line] of lines.entries()) {
+    if (!isCurrent()) return;
+    await live(sandy.comment(line, { hasNext: () => isCurrent() && i < lines.length - 1 }));
+    await live(sandy.untilQuiet()); // её могла перебить реакция
+  }
 }
 
 // Каким всё должно быть к началу шага. Модули получают это через applyState;
@@ -194,13 +215,11 @@ function takeHint() {
 
 // ---------- Комментарии ----------
 
-const lastLines = new Map(); // ключ → прошлая реплика: подряд одну и ту же не повторяем
-
 on('*', (name, data) => {
   if (!running) return;
 
   const line = findComment(name);
-  if (line) sandy.comment({ ...line, text: fillText(line.text, data) });
+  if (line) sandy.comment(line, { data });
 
   // Шаг ждёт одну вкладку, а открыли другую
   const awaited = current?.mode === 'free' ? current.waitFor : null;
@@ -214,9 +233,15 @@ const fitsStep = ({ step }) => !step || [step].flat().includes(current?.id);
 
 function findComment(name) {
   const key = name in comments ? name : name.replace(/[^:]+$/, '*');
-  let fitting = [comments[key] ?? []].flat().filter(fitsStep);
-  if (fitting.length > 1) fitting = fitting.filter((line) => line !== lastLines.get(key));
-  const line = fitting[Math.floor(Math.random() * fitting.length)];
-  if (line) lastLines.set(key, line);
-  return line;
+  const fitting = [comments[key] ?? []].flat().filter(fitsStep);
+  return pick(fitting, key); // список каждый раз новый — помним по ключу
 }
+
+// ---------- Клик по аватару ----------
+
+// Особое действие шага или напоминание, что делать
+on('sandy:click', () => {
+  if (!running || !current) return;
+  if (current.onAvatarClick) current.onAvatarClick(api);
+  else if (current.objective) sandy.comment(current.objective);
+});

@@ -3,7 +3,7 @@
 // потом он переносится на экран с разъездом RGB, рваными срезами, шумом и вспышками.
 
 import { animate, finished, loop, now } from '../clock.js';
-import { CODE_LINES, JUNK } from '../data/breach-code.js';
+import { makeCodeLine } from '../data/breach-code.js';
 import { LAND, WATER, WORLD_BOUNDS } from '../data/world.js';
 import { decryptText, glitch } from '../effects.js';
 import { BREACH, CRACK } from '../map-config.js';
@@ -273,14 +273,6 @@ const CODE_W = 320;
 const CODE_ROW = 14;
 const CODE_ROWS = 40;
 
-const hex = () => Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0');
-const junk = () => Array.from({ length: randInt(2, 7) }, () => pick(JUNK)).join('');
-
-const codeLine = () => pick(CODE_LINES)
-  .replaceAll('{hex}', hex)
-  .replaceAll('{n}', () => randInt(0, 255))
-  .replaceAll('{junk}', junk);
-
 function makeCode(W, density) {
   const count = Math.max(2, Math.round((W / CODE_W) * 1.4 * density));
   return Array.from({ length: count }, (_, i) => {
@@ -305,7 +297,7 @@ function makeCode(W, density) {
 function drawCodeRow({ ctx }, row) {
   ctx.clearRect(0, row * CODE_ROW, CODE_W, CODE_ROW);
   ctx.globalAlpha = rand(0.3, 1);
-  ctx.fillText(codeLine(), 4, (row + 0.5) * CODE_ROW);
+  ctx.fillText(makeCodeLine(), 4, (row + 0.5) * CODE_ROW);
 }
 
 function drawCode(ctx, columns, dt, alpha, H) {

@@ -9,7 +9,9 @@ import { EXPLOIT_LOG } from '../data/builder.js';
 import { getNode, LAYERS } from '../data/nodes.js';
 import { freezeTabs, openTab, registerTab } from '../desktop.js';
 import { decryptText, fadeOut, glitch, shake } from '../effects.js';
-import { MAP_TIMING as T } from '../map-config.js';
+import { BREACH, MAP_TIMING as T } from '../map-config.js';
+import { compute } from '../sandy.js';
+import { createSmear, fillSmeared } from '../smear.js';
 import { play } from '../sound.js';
 import { mapTexts } from '../story.js';
 import { fillText } from '../text.js';
@@ -19,7 +21,6 @@ import { createRun } from './run.js';
 import { breakShield } from './shield.js';
 
 const STATION = 'station';
-const MASK_GLYPHS = '█▓▒░#%&@';
 
 // gap — от центра узла до карточки: мимо подписи и щита; tile — ближе подходить нельзя совсем
 const CARD = { gap: 66, tile: 32, edge: 14 };
@@ -91,11 +92,11 @@ function isVisible(node) {
   return !node.found || state.scan === 'done' || (state.scan === 'running' && found.has(node.id));
 }
 
-// Подпись узла: у скрытого — решётки
+// Подпись узла. У скрытого адреса нет — на его месте смаз
 function nodeLabel(node) {
   return isLocked(node)
-    ? { name: mapTexts.hiddenName, ip: mapTexts.hiddenIp, iconName: 'shield' }
-    : { name: node.name, ip: node.config.ip, iconName: node.icon };
+    ? { name: mapTexts.hiddenName, ip: '', iconName: 'shield', hidden: true }
+    : { name: node.name, ip: node.config.ip, iconName: node.icon, hidden: false };
 }
 
 // ---------- Карточка узла ----------
@@ -103,7 +104,8 @@ function nodeLabel(node) {
 function nodeCard(id) {
   const node = getNode(id);
   if (!node) return null;
-  return { title: nodeLabel(node).name, fill: (body) => fillNodeCard(body, node) };
+  const { name, hidden } = nodeLabel(node);
+  return { title: name, hidden, fill: (body) => fillNodeCard(body, node) };
 }
 
 function fillNodeCard(body, node) {
@@ -117,9 +119,10 @@ function fillNodeCard(body, node) {
   list.className = 'node-config';
   for (const [field, value] of Object.entries(node.config)) {
     addText(list, 'dt', '', mapTexts.fields[field]);
-    const dd = addText(list, 'dd', '', locked ? lockedValue(field) : value);
+    const dd = addText(list, 'dd', '', '');
     dd.dataset.field = field;
-    if (isMasked(node, field)) mask(dd);
+    fillSmeared(dd, value);
+    if (locked || isMasked(node, field)) mask(dd, value);
     if (node.open && field === 'status') showAccess(dd);
   }
   wrap.append(list);
@@ -138,8 +141,6 @@ function fillNodeCard(body, node) {
     addAction(body, mapTexts.go, (button) => act(`map:go:${node.id}`, button), 'is-go');
   }
 }
-
-const lockedValue = (field) => (field === 'ip' ? mapTexts.hiddenIp : mapTexts.hiddenValue);
 
 function addText(parent, tag, className, text) {
   const el = document.createElement(tag);
@@ -179,18 +180,13 @@ function isMasked(node, field) {
 function showAccess(dd) {
   const open = state.station === 'open';
   if (open) dd.textContent = mapTexts.granted;
-  dd.classList.add(open ? 'is-ok' : 'is-warn');
+  dd.classList.add(open ? 'is-ok' : 'is-denied');
 }
 
-// Мусор вместо значения; у каждой строки свой ритм глитча
-function mask(dd) {
-  const length = Math.min(22, Math.max(6, dd.textContent.length));
+// Смаз вместо значения
+function mask(dd, value) {
   dd.classList.add('is-masked');
-  dd.style.setProperty('--glitch-delay', `${-Math.round(Math.random() * 3000)}ms`);
-  dd.textContent = Array.from(
-    { length },
-    () => MASK_GLYPHS[Math.floor(Math.random() * MASK_GLYPHS.length)],
-  ).join('');
+  dd.replaceChildren(createSmear(value.length));
 }
 
 // Строки по очереди расшифровываются во всех видимых карточках станции. Карточек не осталось
@@ -219,7 +215,7 @@ async function revealStation() {
     // Карточку могли перерисовать или открепить посреди строки
     for (const dd of stationRows(field)) {
       dd.classList.remove('is-masked');
-      dd.textContent = value;
+      fillSmeared(dd, value);
       keepVisible(dd);
     }
     clampCards(); // откреплённая карточка подросла
@@ -378,11 +374,16 @@ function mountMap({ body, titleEl, infoEl }) {
 
   function showInfo(node) {
     if (!node) {
-      infoEl.textContent = '';
+      infoEl.replaceChildren();
       return;
     }
-    const { name, ip } = nodeLabel(node);
-    infoEl.textContent = `${name} · ${ip}`;
+    const { name, ip, hidden } = nodeLabel(node);
+    if (!hidden) {
+      infoEl.textContent = `${name} · ${ip}`;
+      return;
+    }
+    infoEl.replaceChildren();
+    addText(infoEl, 'span', 'glitch-soft', name).dataset.text = name;
   }
 
   // ---------- Окно «Выбери эксплойт» ----------
@@ -533,15 +534,17 @@ async function scene(run) {
 function playScan() {
   return scene(async ({ graph, root, showNode }) => {
     const { nodes, links } = LAYERS[state.layer];
+    const queue = nodes.filter((item) => item.found);
+    compute(T.scanStart + T.scanEvery * queue.length + T.scanEnd);
     found.clear();
     play('dot');
     await wait(T.scanStart);
 
-    for (const node of nodes.filter((item) => item.found)) {
+    for (const node of queue) {
       found.add(node.id);
       const el = showNode(node);
       links.filter((link) => link.includes(node.id)).forEach(([a, b]) => graph.addLink(a, b));
-      decryptText(el.querySelector('.node-ip'), nodeLabel(node).ip, T.scanDecrypt);
+      if (!isLocked(node)) decryptText(el.querySelector('.node-ip'), node.config.ip, T.scanDecrypt);
       play('dot');
       await wait(T.scanEvery);
     }
@@ -553,13 +556,15 @@ function playScan() {
 function playBreach() {
   return scene(async ({ root, body, titleEl, changeLayerNow }) => {
     const desktop = document.getElementById('desktop-ui');
+    const titles = mapTexts.breachRoute;
+    compute(BREACH.intro + BREACH.hop * (titles.length - 1) + BREACH.outro, { glitch: true });
     desktop.inert = true;
     body.classList.add('is-breach');
     desktop.classList.add('is-breach'); // прячет и откреплённые карточки
     await runBreach({
       rect: root.getBoundingClientRect(),
       titleEl,
-      titles: mapTexts.breachRoute,
+      titles,
       onHop(title) {
         titleEl.textContent = title;
         play('dot');
@@ -581,6 +586,7 @@ function playCrack() {
     const node = LAYERS[state.layer].nodes.find((item) => item.hidden);
     const el = graph.el(node.id);
     const glitching = runGlitch(T.crackGlitch);
+    compute(T.crackShield + T.shieldCrack + T.shieldShatter + T.crackIp, { glitch: true });
 
     await wait(T.crackShield);
     play('error');
@@ -603,6 +609,8 @@ function playExploit() {
     const run = getRun();
     const box = root.querySelector('.exploit-box');
     const status = box.querySelector('.exploit-status .glitch');
+    const stagesMs = T.attackStages.reduce((sum, ms) => sum + ms, 0);
+    compute(T.attackStart + stagesMs + T.attackFlip * 2, { glitch: true });
 
     await wait(T.attackStart);
     for (const [i, title] of exploitStages(build).entries()) {

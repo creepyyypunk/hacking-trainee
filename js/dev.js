@@ -9,7 +9,7 @@ import { getCurrent, goTo, skip } from './engine.js';
 import { getStatus as getBuilderStatus } from './modules/builder.js';
 import { getLayer, getStation } from './modules/map.js';
 import {
-  beginScript, comment, EMOTIONS, endScript, getMode, sayScript, setEmotion,
+  beginScript, comment, compute, EMOTIONS, endScript, getMode, sayScript, setEmotion,
 } from './sandy.js';
 import { isSoundEnabled, setSoundEnabled } from './sound.js';
 import { clearProgress } from './store.js';
@@ -19,7 +19,8 @@ const STORAGE_KEY = 'ht-dev'; // не с префиксом игры: ?reset п�
 const SPEEDS = [1, 2, 5, 10];
 const LOG_SIZE = 30;
 const REFRESH_MS = 200;
-const MODES = { off: 'не на экране', script: 'script', comment: 'comment', idle: 'молчит' };
+const MODES = { off: 'не на экране', script: 'script', compute: 'вычисляет', comment: 'comment', idle: 'молчит' };
+const TEST_COMPUTE_MS = 4000;
 const TEST_TEXT = 'Проверка связи. Раз-раз, это тестовая реплика.';
 
 let panel;
@@ -63,10 +64,12 @@ function addStyles() {
   });
 }
 
-// Правило из CLAUDE.md: у каждого шага есть setup
+// Правило из CLAUDE.md: у каждого шага есть setup, а у шагов с Сэнди — objective
 function checkSteps() {
   const broken = story.filter((step) => typeof step.setup !== 'function').map((step) => step.id);
   if (broken.length) console.error(`Шаги без setup (прыжок на них не сработает): ${broken.join(', ')}`);
+  const silent = story.filter((step) => !step.intro && !step.objective).map((step) => step.id);
+  if (silent.length) console.error(`Шаги без objective (клик по Сэнди ничего не скажет): ${silent.join(', ')}`);
 }
 
 // ---------- Разметка ----------
@@ -86,7 +89,7 @@ function build() {
         <dt>глава</dt><dd data-part="chapter"></dd>
         <dt>слой карты</dt><dd data-part="layer"></dd>
         <dt>станция</dt><dd data-part="station"></dd>
-        <dt>конструктор</dt><dd data-part="builder"></dd>
+        <dt>мультитул</dt><dd data-part="builder"></dd>
         <dt>Сэнди</dt><dd data-part="sandy"></dd>
         <dt>живёт</dt><dd data-part="stats" title="таймеры / циклы / анимации / подписки"></dd>
       </dl>
@@ -109,6 +112,10 @@ function build() {
       <div class="dev-row">
         <button type="button" data-do="script" data-part="testScript">тест script</button>
         <button type="button" data-do="comment" data-part="testComment">тест comment</button>
+      </div>
+      <div class="dev-row">
+        <button type="button" data-do="compute" data-part="testCompute">вычисляет</button>
+        <button type="button" data-do="glitch" data-part="testGlitch">вычисляет + glitch</button>
       </div>
 
       <h2>карточки <span data-part="cards"></span></h2>
@@ -193,6 +200,8 @@ const ACTIONS = {
     setEmotion(name);
   },
   comment: () => comment({ emotion, text: TEST_TEXT }),
+  compute: () => compute(TEST_COMPUTE_MS),
+  glitch: () => compute(TEST_COMPUTE_MS, { glitch: true }),
   async script() {
     beginScript();
     await sayScript({ emotion, text: TEST_TEXT, anchor: 'center' });
@@ -237,7 +246,7 @@ function refresh() {
   mark('emotion', document.getElementById('sandy').dataset.emotion);
   // Поверх реплики сценария тестовую не показать — он её ждёт
   parts.testScript.disabled = mode === 'off' || mode === 'script';
-  parts.testComment.disabled = parts.testScript.disabled;
+  for (const name of ['testComment', 'testCompute', 'testGlitch']) parts[name].disabled = parts.testScript.disabled;
   markStep(step?.id);
 }
 

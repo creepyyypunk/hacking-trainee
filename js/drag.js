@@ -1,6 +1,6 @@
 // Перетаскивание через pointer events: карточки и Сэнди.
 
-const THRESHOLD = 4; // px: меньше — это клик, а не перетаскивание
+const THRESHOLD = 4; // px: не больше — это клик, а не перетаскивание
 
 // Не даёт прямоугольнику size уйти за край экрана
 export function clampToScreen(pos, size, margin = 8) {
@@ -30,7 +30,7 @@ export function makeDraggable(handle, { getPos, getSize, setPos, onStart, onEnd 
     const dx = event.clientX - start.pointerX;
     const dy = event.clientY - start.pointerY;
     if (!dragged) {
-      if (Math.hypot(dx, dy) < THRESHOLD) return;
+      if (Math.hypot(dx, dy) <= THRESHOLD) return;
       dragged = true;
       handle.classList.add('is-dragging');
       onStart?.();

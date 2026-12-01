@@ -81,12 +81,6 @@
 .tab-danger.is-locked { padding-inline: 10px; border-color: var(--danger); }
 .tab-danger.is-locked .tab-lock { display: block; }
 
-.tab.is-pulsing { animation: tab-pulse calc(1.8s * var(--time)) ease-in-out infinite; }
-@keyframes tab-pulse {
-  0%, 100% { color: var(--muted); text-shadow: none; }
-  50% { color: var(--accent); text-shadow: 0 0 12px rgb(124 224 195 / .55); }
-}
-
 /* ---------- Рабочая область ---------- */
 .workspace {
   position: relative;
@@ -144,6 +138,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.window-info .glitch-soft { display: inline-block; }
 .window-body { position: relative; flex: 1; min-height: 0; padding: 18px; overflow: auto; }
 .window-stub {
   position: absolute;

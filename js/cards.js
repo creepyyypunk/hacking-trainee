@@ -13,7 +13,7 @@ const MAX_FLOATING = 3;
 const PIN_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2h4l-.5 4.5L12 9H4l2.5-2.5zM8 9v5"/></svg>`;
 
 const floating = new Map(); // id → { el, pos }
-const sources = new Map();  // вид → (ключ) → { title, fill(body) }
+const sources = new Map();  // вид → (ключ) → { title, fill(body), hidden }; hidden — название глитчит
 let layer = null;
 
 // Регистрировать до initCards, иначе сохранённые карточки этого вида не восстановятся
@@ -88,9 +88,12 @@ export function refreshCards(prefix) {
 }
 
 function fillCard(el) {
-  const { title, fill } = getContent(el.dataset.card);
+  const { title, fill, hidden } = getContent(el.dataset.card);
   const body = el.querySelector('.card-body');
-  el.querySelector('.card-title').textContent = title;
+  const titleEl = el.querySelector('.card-title');
+  titleEl.textContent = title;
+  titleEl.dataset.text = title;
+  titleEl.classList.toggle('glitch-soft', Boolean(hidden));
   body.replaceChildren();
   fill(body);
 }

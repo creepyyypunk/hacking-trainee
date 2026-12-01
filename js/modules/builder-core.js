@@ -1,4 +1,4 @@
-// Конструктор: состояние и то, что общее у Разведчика и Химеры.
+// Мультитул: состояние и то, что общее у Разведчика и Химеры.
 
 import { TARGET, TARGET_OS, TARGET_PORTS } from '../data/builder.js';
 import { freezeTabs } from '../desktop.js';
@@ -15,13 +15,12 @@ const defaults = () => ({
   tried: [],         // неверные порты, которые уже пробовали
   chimera: 'locked', // Химера: locked | ready | building | done
   build: {},         // введённое в Химере: { name, os, ip, port, parts, mask }
-  pulse: null,       // раздел, который мягко пульсирует, пока его не откроют
 });
 
 export const state = defaults();
 
 let busy = false; // идёт сцена: форма и список разделов недоступны
-let view = null;  // открытое окно конструктора: { mainEl, render, refresh, run }
+let view = null;  // открытое окно мультитула: { mainEl, render, refresh, run }
 
 export const isBusy = () => busy;
 export const getView = () => view;

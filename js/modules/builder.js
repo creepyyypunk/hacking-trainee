@@ -1,4 +1,4 @@
-// Раздел «Конструктор»: окно и список разделов. Всё бутафория: «отправка» — анимация и готовые строки.
+// Раздел «Мультитул»: окно и список разделов. Всё бутафория: «отправка» — анимация и готовые строки.
 // Что доступно по сюжету, решает сценарий — через applyState (state.builder в setup шага story.js).
 // Сами разделы — scout.js и chimera.js, общее — builder-core.js.
 
@@ -61,7 +61,6 @@ function mountBuilder({ body }) {
   function render() {
     listEl.querySelectorAll('.builder-item').forEach((el) => {
       el.classList.toggle('is-active', el.dataset.section === state.section);
-      el.classList.toggle('is-pulsing', el.dataset.section === state.pulse);
     });
     mainEl.replaceChildren();
     mainEl.scrollTop = 0;
@@ -102,7 +101,6 @@ function createItem({ id, title, soon }) {
 }
 
 function openSection(id) {
-  if (state.pulse === id) state.pulse = null;
   if (state.section !== id) {
     state.section = id;
     getView().render();

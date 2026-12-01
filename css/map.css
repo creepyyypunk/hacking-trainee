@@ -119,7 +119,9 @@
 .map-node.is-selected .node-tile { border-color: var(--accent); color: var(--accent); }
 
 /* ---------- Скрытый узел и щит ---------- */
-.map-node.is-shielded, .map-node.is-shielded .node-ip, .map-node.is-shielded .node-tile { color: var(--warn); }
+.map-node.is-shielded, .map-node.is-shielded .node-tile { color: var(--danger); }
+.map-node.is-shielded .node-tile { border-color: rgb(229 72 77 / .55); }
+.map-node .node-name.glitch-soft { white-space: nowrap; }
 .map-node.is-shielded::before {
   content: "";
   position: absolute;
@@ -127,8 +129,8 @@
   left: 21px;
   width: 108px;
   height: 108px;
-  background: radial-gradient(circle, transparent 55%, rgb(242 160 123 / .10));
-  border: 1px solid rgb(242 160 123 / .4);
+  background: radial-gradient(circle, transparent 55%, rgb(229 72 77 / .14));
+  border: 1px solid rgb(229 72 77 / .5);
   border-radius: 50%;
   animation: shield-pulse calc(2.4s * var(--time)) ease-in-out infinite;
 }
@@ -144,9 +146,9 @@
   pointer-events: none;
 }
 .shield polygon {
-  fill: var(--warn);
+  fill: var(--danger);
   fill-opacity: .04;
-  stroke: #FFD9C7;
+  stroke: #FFC9CB;
   stroke-width: 1;
   stroke-opacity: 0;
   transform-box: fill-box;
@@ -179,9 +181,9 @@
 .node-denied {
   margin-bottom: 10px;
   padding: 7px 10px;
-  border: 1px solid rgb(242 160 123 / .45);
+  border: 1px solid rgb(229 72 77 / .55);
   border-radius: 8px;
-  color: var(--warn);
+  color: var(--danger);
   font: 500 12px/1.4 var(--mono);
   letter-spacing: .06em;
   text-align: center;
@@ -215,33 +217,18 @@
   scrollbar-width: thin;
 }
 .node-config dd { white-space: pre-line; }
-.node-config dd.is-warn { color: var(--warn); }
+.node-config dd.is-denied { color: var(--danger); }
 .node-config dd.is-ok { color: var(--accent); }
-.node-config dd.is-masked {
-  overflow: hidden;
-  color: var(--dim);
-  white-space: nowrap;
-  text-shadow: 1px 0 rgb(124 224 195 / .45), -1px 0 rgb(242 160 123 / .4);
-  animation: mask-glitch calc(3s * var(--time)) steps(1) calc(var(--glitch-delay) * var(--time)) infinite;
-}
-@keyframes mask-glitch {
-  0%, 100% { transform: none; opacity: .7; clip-path: none; }
-  12% { transform: translateX(4px) skewX(-12deg); opacity: 1; clip-path: inset(20% 0 35% 0); }
-  15% { transform: translateX(-3px); opacity: .5; clip-path: none; }
-  18% { transform: none; opacity: .7; }
-  58% { transform: translateX(-5px) skewX(10deg); opacity: .9; clip-path: inset(50% 0 5% 0); }
-  61% { transform: translateX(2px); opacity: .4; clip-path: none; }
-  64% { transform: none; opacity: .7; }
-}
+.node-config dd.is-masked { overflow: hidden; height: 1.45em; white-space: nowrap; }
 .node-mask {
   position: absolute;
   top: 60%;
   left: 50%;
   padding: 7px 14px;
   background: var(--panel);
-  border: 1px solid rgb(242 160 123 / .45);
+  border: 1px solid rgb(229 72 77 / .55);
   border-radius: 8px;
-  color: var(--warn);
+  color: var(--danger);
   font: 500 12px/1.4 var(--mono);
   letter-spacing: .06em;
   white-space: nowrap;
@@ -249,7 +236,7 @@
 }
 
 /* ---------- Окно «Выбери эксплойт» ---------- */
-/* Без сдвига при появлении: spotlight сразу меряет его место */
+/* Без сдвига при появлении: Сэнди сразу меряет его место */
 .exploit {
   position: absolute;
   inset: 0;
@@ -309,7 +296,7 @@
 .exploit .run { max-width: none; height: 236px; margin: 0; }
 .exploit-status {
   margin-top: 12px;
-  color: var(--warn);
+  color: var(--danger);
   font: 500 14px/1.6 var(--mono);
   letter-spacing: .06em;
   text-align: center;
@@ -326,10 +313,7 @@
   font-size: 13px;
 }
 .map-scan:disabled { border-color: var(--border); color: var(--dim); }
-.map-scan.is-ready { border-color: var(--accent); animation: scan-ready calc(1.8s * var(--time)) ease-in-out infinite; }
-@keyframes scan-ready {
-  50% { box-shadow: 0 0 16px rgb(124 224 195 / .4); color: var(--accent); }
-}
+.map-scan.is-ready { border-color: var(--accent); }
 
 /* Мега-проброс: вместо узлов — карта мира (рисует breach.js) */
 .radar, .map-graph, .map-cards, .map-scan, .cards-layer, .window-body.is-map > .card { transition: opacity calc(.5s * var(--time)); }

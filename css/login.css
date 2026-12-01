@@ -94,8 +94,9 @@
   width: 34px;
   height: 34px;
   background: var(--panel-2);
-  border: 2px solid var(--accent);
+  border: 2px solid var(--pink);
   border-radius: 50%;
+  color: var(--pink);
   font-weight: 700;
 }
 

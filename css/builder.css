@@ -1,4 +1,4 @@
-/* Конструктор: список разделов, Разведчик, Химера */
+/* Мультитул: список разделов, Разведчик, Химера */
 
 .window-body.is-builder { display: flex; align-items: flex-start; gap: 24px; padding: 0 18px 0 0; overflow: hidden; }
 .window-body.is-builder > .card { flex: none; margin-top: 18px; }
@@ -43,7 +43,6 @@
   border-radius: 50%;
 }
 .builder-item:disabled { color: var(--dim); cursor: default; }
-.builder-item.is-pulsing { animation: tab-pulse calc(1.8s * var(--time)) ease-in-out infinite; }
 .builder-badge {
   padding: 2px 5px;
   border: 1px solid var(--border);

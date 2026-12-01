@@ -3,11 +3,13 @@
 
 import { loop, now } from '../clock.js';
 import { GRAPH } from '../map-config.js';
+import { createSmear } from '../smear.js';
 import { icon } from './icons.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const DRAG_PX = 4; // меньше — это клик
 const EDGE = 40;   // ближе к краю окна узел не утащить
+const IP_LENGTH = 13;
 
 const random = ([min, max]) => min + Math.random() * (max - min);
 
@@ -88,11 +90,15 @@ export function createGraph(root, { onSelect, onFrame }) {
     links.push({ a: nodes.get(a), b: nodes.get(b), line });
   }
 
-  function setLabel(id, { name, ip, iconName }) {
+  // hidden — узел скрыт: название глитчит, вместо IP — смаз
+  function setLabel(id, { name, ip, iconName, hidden }) {
     const { el } = nodes.get(id);
+    const nameEl = el.querySelector('.node-name');
     el.querySelector('.node-tile').innerHTML = icon(iconName);
-    el.querySelector('.node-name').textContent = name;
-    el.querySelector('.node-ip').textContent = ip;
+    nameEl.textContent = name;
+    nameEl.dataset.text = name;
+    nameEl.classList.toggle('glitch-soft', hidden);
+    el.querySelector('.node-ip').replaceChildren(hidden ? createSmear(IP_LENGTH) : ip);
   }
 
   // ---------- Перетаскивание ----------

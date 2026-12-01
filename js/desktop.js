@@ -48,7 +48,6 @@ export function openTab(id) {
 
   openId = id;
   tabEl(id).classList.add('is-active');
-  tabEl(id).classList.remove('is-pulsing');
   $('workspace-empty').hidden = true;
   const el = createWindow(id);
   $('workspace').append(el);
@@ -122,19 +121,13 @@ export function freezeTabs(frozen) {
   if (head) head.inert = frozen;
 }
 
-// Мягко пульсирует, пока её не откроют
-export function pulseTab(id) {
-  tabEl(id).classList.add('is-pulsing');
-}
-
 // ---------- Прыжок по сценарию ----------
 
-// Окно закрыто (без событий), вкладки открыты и не пульсируют
+// Окно закрыто (без событий), вкладки открыты
 export function reset() {
   if (openId) removeWindow();
   freezeTabs(false);
   unlockTabs('all');
-  for (const { id } of TABS) tabEl(id).classList.remove('is-pulsing');
 }
 
 // locked — все заблокированные вкладки; open — открыть раздел, null — закрыть, нет поля — не трогать

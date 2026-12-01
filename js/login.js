@@ -3,21 +3,16 @@
 import { wait } from './clock.js';
 import { glitch, shake } from './effects.js';
 import { play } from './sound.js';
+import { loginTexts } from './story.js';
+import { fillText, pick } from './text.js';
 
 const LOGIN = 'бульбик';
 const PASSWORD_DIGITS = '22112005';
 
-// Фразы зависят от номера неудачной попытки
-function loginErrorText(attempt, value) {
-  if (attempt <= 2) return `Какая ещё ${value || '…'}, меняй`;
-  if (attempt <= 4) return 'Бульбик, это уже не смешно';
-  return 'Подсказка: так тебя называет только один человек';
-}
-
-function passwordErrorText(attempt) {
-  if (attempt <= 2) return 'Так... Не дури)';
-  if (attempt <= 4) return 'Ты что, забыла свой день рождения?';
-  return 'Формат: дд.мм.гггг. Ну же, ты знаешь эту дату';
+// Фразы зависят от номера неудачной попытки: 1–2, 3–4, 5 и дальше
+function errorText(tiers, attempt, data) {
+  const tier = tiers[Math.min(tiers.length, Math.ceil(attempt / 2)) - 1];
+  return fillText(pick(tier), data);
 }
 
 const $ = (id) => document.getElementById(id);
@@ -60,14 +55,14 @@ function submit(event) {
   if (login.toLowerCase() !== LOGIN) {
     loginFails += 1;
     pass.clearError();
-    fail(name, loginErrorText(loginFails, login));
+    fail(name, errorText(loginTexts.name, loginFails, { value: login || '…' }));
     return;
   }
 
   const digits = pass.input.value.replace(/\D/g, '');
   if (digits !== PASSWORD_DIGITS) {
     passFails += 1;
-    fail(pass, passwordErrorText(passFails));
+    fail(pass, errorText(loginTexts.pass, passFails));
     return;
   }
 
