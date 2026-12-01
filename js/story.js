@@ -10,7 +10,8 @@
 //   emotion — normal, happy, shock, sly, angry
 //   anchor  — 'center' или селектор элемента; без anchor Сэнди остаётся на месте
 
-import { SCOUT_ANSWER } from './data/builder.js';
+import { CHIMERA_PARTS, CHIMERA_SAMPLE, TARGET } from './data/builder.js';
+import { loadState } from './store.js';
 
 // Реплика про вкладку: подсветить её и встать под ней
 const atTab = (id, emotion, text) => ({
@@ -22,11 +23,11 @@ const say = (emotion, text) => ({ comment }) => comment({ emotion, text });
 
 // ---------- Состояния для setup ----------
 // state: {
-//   screen: 'login'|'desktop',
+//   screen: 'login'|'desktop'|'remote',
 //   sandy: true — Сэнди на экране,
 //   tabs: { locked: 'all'|[id…], open: id|null },   нет поля — не трогать
-//   map: { layer, go, scan, cracked, select, station, exploit },   смысл полей — modules/map.js
-//   builder: { section, scout, fields, tried, pulse },              смысл полей — modules/builder.js
+//   map: { layer, go, scan, cracked, select, station, exploit, build, attack },   смысл полей — modules/map.js
+//   builder: { section, scout, fields, tried, chimera, build, pulse },            смысл — modules/builder-core.js
 //   cards: [{ id, x, y }],                          откреплённые карточки; нет поля — не трогать
 //   hintsShown: 0,                                  показать заново «клик — дальше» (только при прыжке)
 // }
@@ -61,7 +62,7 @@ const onMap = (map) => (state) => {
   onDesktop(['geranka'])(state);
   state.tabs.open = 'map';
   Object.assign(state.map, {
-    go: null, scan: 'off', cracked: false, station: 'blocked', exploit: false, ...map,
+    go: null, scan: 'off', cracked: false, station: 'blocked', exploit: false, build: null, attack: 'off', ...map,
   });
 };
 
@@ -71,8 +72,8 @@ const atStation = (station, map) => onMap({
 });
 
 // Конструктор открыт; на карте позади — сеть сеснея
-const inBuilder = (builder, station = 'recon') => (state) => {
-  atStation(station)(state);
+const inBuilder = (builder, station = 'recon', map = {}) => (state) => {
+  atStation(station, map)(state);
   state.tabs.open = 'builder';
   Object.assign(state.builder, { pulse: null, ...builder });
 };
@@ -82,13 +83,34 @@ const inScout = (misses) => inBuilder({
   section: 'scout',
   scout: 'ready',
   tried: misses,
-  fields: misses.length ? { ...SCOUT_ANSWER, port: misses.at(-1) } : {},
+  fields: misses.length ? { ...TARGET, port: misses.at(-1) } : {},
 });
 
-// Конфиг станции раскрыт, карта открыта, в конструкторе остался отработавший Разведчик
-const scouted = (pulse) => (state) => {
+// Разведчик отработал
+const SCOUT_DONE = { section: 'scout', scout: 'done', fields: TARGET };
+
+// Конфиг станции раскрыт, карта открыта
+const scouted = (builder) => (state) => {
   atStation('revealed')(state);
-  Object.assign(state.builder, { section: 'scout', scout: 'done', fields: SCOUT_ANSWER, pulse });
+  Object.assign(state.builder, SCOUT_DONE, { pulse: null, ...builder });
+};
+
+// Сборка игрока { name, mask }: сохраняется, когда Химера собрана верно
+const myBuild = () => loadState().chimera ?? CHIMERA_SAMPLE;
+
+// Химера открыта; filled — форма целиком заполнена
+const chimera = (status, filled) => ({
+  ...SCOUT_DONE,
+  section: 'chimera',
+  chimera: status,
+  build: filled ? { ...myBuild(), ...TARGET, parts: CHIMERA_PARTS.map(({ id }) => id) } : {},
+});
+const inChimera = (status, filled) => (state) => inBuilder(chimera(status, filled), 'revealed')(state);
+
+// Химера собрана, карта открыта, сборка — в списке эксплойтов
+const armed = (station, map) => (state) => {
+  atStation(station, { build: myBuild(), ...map })(state);
+  Object.assign(state.builder, chimera('done', true), { pulse: null });
 };
 
 // ---------- Шаги ----------
@@ -344,7 +366,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
   {
     id: 'scout-send',
     mode: 'free',
-    setup: inBuilder({ section: 'scout', scout: 'sending', fields: SCOUT_ANSWER }),
+    setup: inBuilder({ section: 'scout', scout: 'sending', fields: TARGET }),
     onEnter: play('builder:play:scout'),
     waitFor: 'builder:scout:done',
   },
@@ -352,7 +374,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
   {
     id: 'station-look',
     mode: 'free',
-    setup: inBuilder({ section: 'scout', scout: 'done', fields: SCOUT_ANSWER }, 'scouted'),
+    setup: inBuilder(SCOUT_DONE, 'scouted'),
     onEnter: ({ comment, pulseTab }) => {
       pulseTab('map');
       comment({ emotion: 'happy', text: 'Готово. Глянь конфиг на карте — и открепи, пригодится.' });
@@ -363,7 +385,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
   {
     id: 'station-config',
     mode: 'script',
-    setup: scouted(null),
+    setup: scouted(),
     lines: [
       { emotion: 'happy', spotlight: '[data-card="node:station"]', text: 'Вот теперь видно всё. Пора собирать что-то посерьёзнее. Открывай Химеру.' },
     ],
@@ -372,16 +394,108 @@ const chapter1B = chapter('Глава 1B · разведчик', [
   {
     id: 'builder-chimera',
     mode: 'free',
-    setup: scouted('chimera'),
+    setup: scouted({ pulse: 'chimera', chimera: 'ready' }),
     onEnter: ({ pulseTab }) => pulseTab('builder'),
     waitFor: 'builder:open:chimera',
   },
 ]);
 
-export const story = [...intro, ...tour, ...chapter1A, ...chapter1B];
+const chapter1C = chapter('Глава 1C · Химера', [
+  // 1. Химера открыта: форма
+  {
+    id: 'chimera-build',
+    mode: 'free',
+    setup: inChimera('ready', false),
+    waitFor: 'builder:chimera:hit',
+  },
+  {
+    id: 'chimera-filled',
+    mode: 'free',
+    jumpOnly: true,
+    setup: inChimera('ready', true),
+    waitFor: 'builder:chimera:hit',
+  },
+  // 2. Сборка
+  {
+    id: 'chimera-assemble',
+    mode: 'free',
+    setup: inChimera('building', true),
+    onEnter: play('builder:play:chimera'),
+    waitFor: 'builder:chimera:done',
+  },
+  // 3. Химера собрана, дорога на карту
+  {
+    id: 'chimera-ready',
+    mode: 'free',
+    setup: (state) => inBuilder(chimera('done', true), 'revealed', { build: myBuild() })(state),
+    onEnter: ({ comment, pulseTab }) => {
+      pulseTab('map');
+      comment({ emotion: 'sly', text: 'Теперь на карту — и жми „Взломать“.' });
+    },
+    waitFor: 'map:hack:station',
+  },
+  // 4. Окно «Выбери эксплойт»: в списке сборка игрока
+  {
+    id: 'exploit-open',
+    mode: 'free',
+    setup: armed('revealed', { exploit: true }),
+    waitFor: 'map:exploit:pick',
+  },
+  // 5. Эксплойт выбран
+  {
+    id: 'exploit-picked',
+    mode: 'free',
+    setup: armed('revealed', { exploit: true, attack: 'picked' }),
+    waitFor: 'map:exploit:send',
+  },
+  // 6. Взлом
+  {
+    id: 'exploit-send',
+    mode: 'free',
+    setup: armed('revealed', { exploit: true, attack: 'sending' }),
+    onEnter: play('map:play:exploit'),
+    waitFor: 'map:exploit:done',
+  },
+  // 7. Доступ разрешён
+  {
+    id: 'station-open',
+    mode: 'script',
+    setup: armed('open'),
+    lines: [
+      { emotion: 'happy', spotlight: '[data-card="node:station"]', text: 'Мы внутри. Заходи, посмотрим, что сесней прячет.' },
+    ],
+    waitFor: 'map:enter:station',
+    onDone: play('chapter1:done'),
+  },
+]);
 
-// Шаги, на которых в конструкторе нужен только Разведчик
+const chapter2 = chapter('Глава 2 · заглушка', [
+  // TODO: глава 2 — удалённый рабочий стол
+  {
+    id: 'remote-connect',
+    mode: 'free',
+    setup(state) {
+      armed('open')(state);
+      state.screen = 'remote';
+      state.sandy = false;
+      state.tabs.open = null;
+    },
+  },
+]);
+
+export const story = [...intro, ...tour, ...chapter1A, ...chapter1B, ...chapter1C, ...chapter2];
+
+// Шаги, на которых в конструкторе нужен только Разведчик / только Химера
 const SCOUT_STEPS = ['builder-open', 'builder-scout', 'scout-build', 'scout-4-misses'];
+const CHIMERA_STEPS = ['builder-chimera', 'chimera-build', 'chimera-filled'];
+
+// Открыли не тот раздел конструктора
+const NOT_NOW = {
+  step: ['station-recon', ...SCOUT_STEPS], emotion: 'normal', text: 'Нам сейчас не это. Сначала разведка.',
+};
+const TOO_WEAK = {
+  step: CHIMERA_STEPS, emotion: 'sly', text: 'Слабовато. Нужно что-то помощнее — глянь Химеру.',
+};
 
 // Реакции на события в режиме comment. Значение — реплика или массив (берётся случайная).
 // step — реакция только на этом шаге; без step — всегда.
@@ -411,9 +525,10 @@ export const comments = {
 
   // Конструктор, этап разведки
   'builder:open:scout': [],
-  'builder:open:*': {
-    step: ['station-recon', ...SCOUT_STEPS], emotion: 'normal', text: 'Нам сейчас не это. Сначала разведка.',
-  },
+  'builder:open:rootkit': [NOT_NOW, TOO_WEAK],
+  'builder:open:rat': [NOT_NOW, TOO_WEAK],
+  'builder:open:trojan': [NOT_NOW, TOO_WEAK],
+  'builder:open:*': NOT_NOW,
 
   // Разведчик: неверный порт, по числу ошибок
   'builder:scout:miss:1': { emotion: 'normal', text: 'Мимо. Разведчик не прижился, пробуй другой.' },
@@ -424,6 +539,11 @@ export const comments = {
   // …и верный: с первой попытки / не с первой
   'builder:scout:inside:first': { emotion: 'shock', text: 'С первого раза?! Сесней бы гордился.' },
   'builder:scout:inside:later': { emotion: 'happy', text: 'Есть! Разведчик внутри.' },
+
+  // Химера. {name} — название, которое ввёл игрок
+  'builder:chimera:name': { emotion: 'happy', text: '„{name}“? Сесней будет в ужасе. Мне нравится.' },
+  'builder:chimera:uncheck': { emotion: 'angry', text: 'Ты что, апупела? Мы ему щас по полной покажем, выбирай всё.' },
+  'builder:chimera:mask:miss': { emotion: 'normal', text: 'Этого у сеснея нет. Смотри в конфиг.' },
 };
 
 // Подписи сетевой карты. Имена и конфиги узлов — в data/nodes.js
@@ -446,7 +566,16 @@ export const mapTexts = {
   masked: 'данные скрыты',
   exploitTitle: 'Выбери эксплойт',
   exploitEmpty: 'нет доступных эксплойтов',
+  exploitMask: 'маскировка: {mask}',
+  exploitSend: 'Отправить',
+  // Взлом станции
+  exploitIdle: 'отправка…',
+  exploitStages: ['доставка', 'обход защиты', 'повышение прав', 'маскировка под {mask}', 'закрепление'],
+  exploitDone: 'станция наша',
+  exploitDenied: 'доступ запрещён',
+  granted: 'доступ разрешён',
   go: 'Перейти',
+  enter: 'Войти',
   denied: 'ДОСТУП ЗАПРЕЩЁН',
   hiddenName: 'скрыто',
   hiddenIp: '###.###.#.##',
@@ -478,18 +607,20 @@ export const builderTexts = {
   empty: 'ВЫБЕРИ, ЧТО СОБИРАЕМ',
   stub: 'раздел ещё не подключён',
   soon: 'coming soon',
-  scout: {
+  // Поля цели, общие у Разведчика и Химеры, и подсказки под ними
+  target: {
     os: 'Целевая ОС',
     osNone: 'не выбрана',
     ip: 'IP цели',
-    port: 'Порт доставки',
     tried: 'уже пробовали',
-    send: 'Собрать и отправить',
-    // Подсказки под полями
     osEmpty: 'выбери ОС',
     osWrong: 'не та ОС, попробуй другую',
     ipEmpty: 'впиши IP станции',
     ipWrong: 'это не IP станции — сверься с её карточкой на карте',
+  },
+  scout: {
+    port: 'Порт доставки',
+    send: 'Собрать и отправить',
     portEmpty: 'выбери порт',
     portTried: 'этот порт уже пробовали',
     // Ход отправки
@@ -498,5 +629,27 @@ export const builderTexts = {
     miss: 'разведчик не прижился',
     done: 'Разведка завершена',
     stages: ['доставка', 'внедрение', 'сбор данных'],
+  },
+  chimera: {
+    subtitle: 'гибрид: руткит + RAT + троян',
+    name: 'Название',
+    port: 'Порт',
+    parts: 'Функции',
+    partsAll: 'Полный фарш',
+    mask: 'Маскировка',
+    maskNote: 'Удалит оригинальное приложение и встанет на его место. Сесней запустит игру и ничего не заметит.',
+    send: 'Собрать',
+    // Подсказки под полями
+    nameEmpty: 'дай имя своей зверушке',
+    portEmpty: 'выбери порт',
+    portWrong: 'не тот порт — вспомни, куда прошёл разведчик',
+    partsWrong: 'нужны все функции',
+    maskEmpty: 'выбери игру',
+    maskWrong: 'этой игры у цели нет — сверься с конфигом',
+    // Ход сборки
+    idle: 'ожидает сборки',
+    sending: 'сборка…',
+    done: '{name} готов',
+    stages: ['модули', 'маскировка', 'упаковка'],
   },
 };

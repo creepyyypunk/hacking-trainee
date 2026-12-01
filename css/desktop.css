@@ -197,3 +197,7 @@
 .card.is-floating .card-head { cursor: grab; touch-action: none; user-select: none; }
 .card.is-floating .card-head.is-dragging { cursor: grabbing; }
 .card.is-floating .card-pin { color: var(--accent); }
+
+/* ---------- Подключение к удалённому рабочему столу (заглушка главы 2) ---------- */
+.remote { display: grid; place-items: center; animation: window-in calc(.6s * var(--time)) ease-out; }
+.remote p { color: var(--muted); font: 400 14px var(--mono); }

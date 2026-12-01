@@ -1,8 +1,8 @@
-// Экраны: вход и главный.
+// Экраны: вход, главный и подключение к удалённому рабочему столу.
 
 import { clampCards } from './cards.js';
 
-const SCREENS = ['login', 'desktop'];
+const SCREENS = ['login', 'desktop', 'remote'];
 
 export const getScreen = (name) => document.getElementById(`screen-${name}`);
 

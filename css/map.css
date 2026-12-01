@@ -216,6 +216,7 @@
 }
 .node-config dd { white-space: pre-line; }
 .node-config dd.is-warn { color: var(--warn); }
+.node-config dd.is-ok { color: var(--accent); }
 .node-config dd.is-masked {
   overflow: hidden;
   color: var(--dim);
@@ -258,6 +259,9 @@
   background: rgb(0 0 0 / .6);
   animation: map-appear calc(.18s * var(--time)) ease-out;
 }
+/* Откреплённая карточка иначе закрыла бы окно: она поверх всех вкладок */
+.desktop-ui:has(.exploit:not([hidden])) .cards-layer { opacity: 0; }
+.desktop-ui:has(.exploit:not([hidden])) .cards-layer .card { pointer-events: none; }
 .exploit-box {
   width: 380px;
   background: var(--panel);
@@ -271,12 +275,47 @@
   display: grid;
   place-items: center;
   height: 132px;
-  margin: 0 14px 14px;
   border: 1px dashed var(--border);
   border-radius: 10px;
   color: var(--dim);
   font: 400 12px var(--mono);
 }
+
+.exploit-body { padding: 0 14px 14px; }
+.exploit-item {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 12px 14px;
+  background: var(--window);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color calc(.15s * var(--time));
+}
+.exploit-item:hover { border-color: var(--line); }
+.exploit-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.exploit-item[aria-pressed="true"] { border-color: var(--accent); }
+.exploit-name { overflow-wrap: anywhere; font: 500 14px/1.4 var(--mono); }
+.exploit-item[aria-pressed="true"] .exploit-name { color: var(--accent); }
+.exploit-note { color: var(--muted); font-size: 12px; }
+.exploit-send { width: 100%; height: 40px; margin-top: 12px; font-size: 14px; }
+.exploit-send:disabled { border-color: var(--border); color: var(--dim); }
+
+/* Взлом станции */
+.exploit.is-sending .exploit-box { width: 460px; }
+.exploit.is-sending .exploit-head { height: 44px; }
+.exploit .run { max-width: none; height: 236px; margin: 0; }
+.exploit-status {
+  margin-top: 12px;
+  color: var(--warn);
+  font: 500 14px/1.6 var(--mono);
+  letter-spacing: .06em;
+  text-align: center;
+}
+.exploit-status.is-ok { color: var(--accent); }
+.exploit-status.is-ok .glitch::before { color: var(--text); }
 
 /* ---------- Кнопка скана ---------- */
 .map-scan {

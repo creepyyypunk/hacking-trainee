@@ -3,16 +3,19 @@
 
 import { emit, on } from '../bus.js';
 import { clampCards, createLooseCard, flashCard, refreshCards, registerCards } from '../cards.js';
-import { wait } from '../clock.js';
+import { animate, wait } from '../clock.js';
 import { PLAYER_IP } from '../config.js';
+import { EXPLOIT_LOG } from '../data/builder.js';
 import { getNode, LAYERS } from '../data/nodes.js';
-import { freezeTabs, registerTab } from '../desktop.js';
+import { freezeTabs, openTab, registerTab } from '../desktop.js';
 import { decryptText, fadeOut, glitch, shake } from '../effects.js';
 import { MAP_TIMING as T } from '../map-config.js';
 import { play } from '../sound.js';
 import { mapTexts } from '../story.js';
+import { fillText } from '../text.js';
 import { resetBreach, runBreach, runGlitch } from './breach.js';
 import { createGraph } from './map-graph.js';
+import { createRun } from './run.js';
 import { breakShield } from './shield.js';
 
 const STATION = 'station';
@@ -28,8 +31,10 @@ const DEFAULTS = {
   scan: 'off',    // off | ready | running | done
   cracked: false, // щит со скрытого узла снят
   select: null,   // узел с открытой карточкой
-  station: 'blocked', // доксер-станция: blocked | recon | scouted | revealed
+  station: 'blocked', // доксер-станция: blocked | recon | scouted | revealed | open
   exploit: false, // открыто окно «Выбери эксплойт»
+  build: null,    // сборка игрока в списке эксплойтов: { name, mask }
+  attack: 'off',  // взлом станции: off | picked (эксплойт выбран) | sending
 };
 const state = { ...DEFAULTS };
 
@@ -44,13 +49,14 @@ export function initMap() {
   on('map:play:scan', playScan);
   on('map:play:breach', playBreach);
   on('map:play:crack', playCrack);
+  on('map:play:exploit', playExploit);
 }
 
 // ---------- Состояние ----------
 
 // Для отладчика
 export const getLayer = () => state.layer;
-export const getStation = () => state.station;
+export const getStation = () => `${state.station} · взлом ${state.attack}`;
 
 // Окно карты закрывает desktop.reset — вместе с ним останавливается и граф
 export function reset() {
@@ -114,18 +120,22 @@ function fillNodeCard(body, node) {
     const dd = addText(list, 'dd', '', locked ? lockedValue(field) : value);
     dd.dataset.field = field;
     if (isMasked(node, field)) mask(dd);
-    if (node.open && field === 'status') dd.classList.add('is-warn');
+    if (node.open && field === 'status') showAccess(dd);
   }
   wrap.append(list);
   if (node.open && !isScouted()) addText(wrap, 'p', 'node-mask', mapTexts.masked);
   body.append(wrap);
 
-  if (node.type === 'endpoint') addAction(body, mapTexts.hack, () => hack(node.id));
+  if (node.open && state.station === 'open') {
+    addAction(body, mapTexts.enter, (button) => act(`map:enter:${node.id}`, button), 'is-go');
+  } else if (node.type === 'endpoint') {
+    addAction(body, mapTexts.hack, () => hack(node.id));
+  }
   if (node.open && state.station === 'recon') {
     addAction(body, mapTexts.recon, () => emit(`map:recon:${node.id}`), 'is-go');
   }
   if (node.type === 'transit' && state.go === node.id) {
-    addAction(body, mapTexts.go, (button) => go(node.id, button), 'is-go');
+    addAction(body, mapTexts.go, (button) => act(`map:go:${node.id}`, button), 'is-go');
   }
 }
 
@@ -140,10 +150,14 @@ function addText(parent, tag, className, text) {
 }
 
 function hack(id) {
-  // Карточка может быть откреплена, а карта закрыта — тогда окно откроет сценарий, если он этого ждёт
+  // Карточка может быть откреплена, а карта закрыта. Есть чем взламывать — открываем карту сами,
+  // иначе это сделает сценарий, если он этого ждёт
+  if (id === STATION && state.build) openTab('map');
   if (id === STATION && view) setExploit(true);
   emit(`map:hack:${id}`);
 }
+
+const exploitStages = (build) => mapTexts.exploitStages.map((stage) => fillText(stage, build));
 
 function setExploit(open) {
   state.exploit = open;
@@ -152,12 +166,20 @@ function setExploit(open) {
 
 // ---------- Конфиг доксер-станции: скрытые строки и их раскрытие ----------
 
-const isScouted = () => state.station === 'scouted' || state.station === 'revealed';
+const isRevealed = () => state.station === 'revealed' || state.station === 'open';
+const isScouted = () => state.station === 'scouted' || isRevealed();
 const hiddenFields = (node) => Object.keys(node.config).filter((field) => !node.open.includes(field));
 
 function isMasked(node, field) {
-  if (!node.open || node.open.includes(field) || state.station === 'revealed') return false;
+  if (!node.open || node.open.includes(field) || isRevealed()) return false;
   return state.station !== 'scouted' || hiddenFields(node).indexOf(field) >= revealed;
+}
+
+// Статус станции: пока не взломана — как в её конфиге
+function showAccess(dd) {
+  const open = state.station === 'open';
+  if (open) dd.textContent = mapTexts.granted;
+  dd.classList.add(open ? 'is-ok' : 'is-warn');
 }
 
 // Мусор вместо значения; у каждой строки свой ритм глитча
@@ -230,11 +252,12 @@ function addAction(body, text, onClick, className = '') {
   body.append(button);
 }
 
-async function go(id, button) {
+// «Перейти» и «Войти»
+async function act(event, button) {
   button.disabled = true;
   play('dot');
   await wait(T.goDelay);
-  emit(`map:go:${id}`);
+  emit(event);
 }
 
 // ---------- Окно ----------
@@ -256,7 +279,7 @@ function mountMap({ body, titleEl, infoEl }) {
           <h3>${mapTexts.exploitTitle}</h3>
           <button class="icon-btn" type="button" aria-label="Закрыть">✕</button>
         </header>
-        <p class="exploit-empty">${mapTexts.exploitEmpty}</p>
+        <div class="exploit-body"></div>
       </section>
     </div>`;
   body.prepend(root);
@@ -267,10 +290,13 @@ function mountMap({ body, titleEl, infoEl }) {
   const exploitEl = root.querySelector('.exploit');
   let card = null; // { id, el, dx, dy } — карточка и её сдвиг от узла
   let layerTask = 0;
+  let exploitDrawn = null; // что нарисовано в окне эксплойтов
+  let exploitRun = null;   // ход взлома в нём
 
   const graph = createGraph(graphEl, { onSelect, onFrame: placeCard });
   scanEl.addEventListener('click', () => emit('map:scan'));
   exploitEl.addEventListener('click', (event) => {
+    if (state.attack === 'sending') return;
     if (event.target === exploitEl || event.target.closest('.icon-btn')) setExploit(false);
   });
   // Клик по пустому месту закрывает карточку
@@ -339,6 +365,7 @@ function mountMap({ body, titleEl, infoEl }) {
     scanEl.textContent = state.scan === 'running' ? mapTexts.scanning : mapTexts.scan;
     root.classList.toggle('is-scanning', state.scan === 'running');
     exploitEl.hidden = !state.exploit;
+    drawExploit();
 
     const node = state.select && getNode(state.select);
     if (node && graph.el(node.id) && card?.id !== node.id) openCard(node);
@@ -356,6 +383,54 @@ function mountMap({ body, titleEl, infoEl }) {
     }
     const { name, ip } = nodeLabel(node);
     infoEl.textContent = `${name} · ${ip}`;
+  }
+
+  // ---------- Окно «Выбери эксплойт» ----------
+
+  // Без изменений не перерисовываем: там может идти взлом
+  function drawExploit() {
+    const { build, attack } = state;
+    const next = JSON.stringify([build, attack]);
+    if (next === exploitDrawn) return;
+    exploitDrawn = next;
+
+    const box = exploitEl.querySelector('.exploit-body');
+    const sending = attack === 'sending';
+    box.replaceChildren();
+    exploitEl.classList.toggle('is-sending', sending);
+    exploitEl.querySelector('.icon-btn').hidden = sending;
+    exploitEl.querySelector('h3').textContent = sending ? build.name : mapTexts.exploitTitle;
+
+    if (!build) addText(box, 'p', 'exploit-empty', mapTexts.exploitEmpty);
+    else if (sending) addAttack(box, build);
+    else addBuild(box, build, attack === 'picked');
+  }
+
+  function addBuild(box, build, picked) {
+    const item = addText(box, 'button', 'exploit-item', '');
+    item.type = 'button';
+    item.setAttribute('aria-pressed', String(picked));
+    addText(item, 'span', 'exploit-name', build.name);
+    addText(item, 'span', 'exploit-note', fillText(mapTexts.exploitMask, build));
+    item.addEventListener('click', () => {
+      if (state.attack !== 'off') return;
+      play('key');
+      setMap({ attack: 'picked' });
+      emit('map:exploit:pick');
+    });
+
+    const send = addText(box, 'button', 'btn exploit-send', mapTexts.exploitSend);
+    send.type = 'button';
+    send.disabled = !picked;
+    send.addEventListener('click', () => emit('map:exploit:send'));
+    if (picked && state.exploit) send.focus();
+  }
+
+  function addAttack(box, build) {
+    exploitRun = createRun({ idle: mapTexts.exploitIdle, stages: exploitStages(build) });
+    box.append(exploitRun.el);
+    const status = addText(box, 'p', 'exploit-status', '');
+    addText(status, 'span', 'glitch', mapTexts.exploitDenied).dataset.text = mapTexts.exploitDenied;
   }
 
   // ---------- Клик по узлу и карточка ----------
@@ -432,7 +507,9 @@ function mountMap({ body, titleEl, infoEl }) {
   setTitle(false);
   buildLayer();
 
-  view = { root, body, titleEl, graph, showNode, changeLayer, changeLayerNow, refresh };
+  view = {
+    root, body, titleEl, graph, showNode, changeLayer, changeLayerNow, refresh, getRun: () => exploitRun,
+  };
   revealStation(); // карточка могла открыться ещё в buildLayer
   return () => {
     graph.destroy();
@@ -517,4 +594,50 @@ function playCrack() {
     play('confirm');
     await decryptText(el.querySelector('.node-ip'), node.config.ip, T.crackIp);
   }).then(() => emit('map:crack:done'));
+}
+
+// Взлом станции: ход — в окне эксплойтов, финал — ещё и в карточке станции
+function playExploit() {
+  return scene(async ({ root, getRun }) => {
+    const { build } = state;
+    const run = getRun();
+    const box = root.querySelector('.exploit-box');
+    const status = box.querySelector('.exploit-status .glitch');
+
+    await wait(T.attackStart);
+    for (const [i, title] of exploitStages(build).entries()) {
+      jolt(box);
+      glitch(run.setTitle(title), T.attackJolt);
+      await run.stage(i, EXPLOIT_LOG[i].map((line) => fillText(line, build)), T.attackStages[i], run.range(i));
+      run.pass(i);
+    }
+
+    // «доступ запрещён» → «доступ разрешён»
+    runGlitch(T.attackGlitch);
+    jolt(box);
+    play('error');
+    await glitch(status, T.attackFlip);
+    status.dataset.text = mapTexts.granted;
+    status.parentElement.classList.add('is-ok');
+    run.done(mapTexts.exploitDone);
+    play('confirm');
+    await Promise.all([glitch(status, T.attackFlip), decryptText(status, mapTexts.granted, T.attackFlip)]);
+    await wait(T.attackHold);
+
+    setMap({ station: 'open', exploit: false, attack: 'off' });
+    for (const dd of stationRows('status')) decryptText(dd, mapTexts.granted, T.attackCard);
+    await wait(T.attackCard);
+  }).then(() => emit('map:exploit:done'));
+}
+
+// Лёгкий глитч окна на переходах
+function jolt(el) {
+  const frames = [
+    { transform: 'none', clipPath: 'inset(0)' },
+    { transform: 'translateX(-6px) skewX(-2deg)', clipPath: 'inset(0 0 12% 0)' },
+    { transform: 'translateX(5px)', clipPath: 'inset(9% 0 0 0)' },
+    { transform: 'translateX(-3px) skewX(1.5deg)', clipPath: 'inset(0)' },
+    { transform: 'none', clipPath: 'inset(0)' },
+  ];
+  animate(el, frames.map((frame) => ({ ...frame, easing: 'steps(1)' })), { duration: T.attackJolt });
 }

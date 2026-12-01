@@ -1,0 +1,61 @@
+/* Панель хода (js/modules/run.js): отправка Разведчика, сборка Химеры, взлом станции */
+
+.run {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-self: flex-start;
+  min-width: 0;
+  max-width: 460px;
+  height: 320px;
+  margin-top: 25px; /* вровень с первым полем, под его подписью */
+  padding: 16px 18px;
+  background: var(--window);
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+}
+.run-title { color: var(--muted); font: 400 12px/1.5 var(--mono); }
+.run-title .glitch { white-space: pre-wrap; overflow-wrap: anywhere; } /* название Химеры бывает длинным */
+.run.is-failed .run-title { color: var(--warn); }
+.run.is-done .run-title { color: var(--accent); }
+
+.run-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 12px 0 10px;
+  padding: 0;
+  list-style: none;
+  color: var(--dim);
+  font: 400 11px/1.5 var(--mono);
+}
+.run-stages li + li::before { content: "→ "; color: var(--line); }
+.run-stages .is-active { color: var(--text); }
+.run-stages .is-passed { color: var(--accent); }
+.run-stages .is-failed { color: var(--warn); }
+
+.run-bar { flex: none; height: 2px; overflow: hidden; background: var(--border); }
+.run-fill { height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; }
+.run.is-failed .run-fill { background: var(--warn); }
+
+.run-log {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 0;
+  margin: 12px 0 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  color: var(--muted);
+  font: 400 11px/18px var(--mono);
+}
+.run-log li {
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: run-line calc(.2s * var(--time)) ease-out;
+}
+@keyframes run-line { from { opacity: 0; transform: translateY(6px); } }

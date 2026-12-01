@@ -13,6 +13,7 @@ import * as sandy from './sandy.js';
 import * as screens from './screens.js';
 import { loadState, saveState } from './store.js';
 import { comments, story } from './story.js';
+import { fillText } from './text.js';
 
 const HINT_LINES = 2;   // на скольких первых репликах висит «клик — дальше»
 const SKIP_LIMIT = 500; // страховка: «Пропустить» не крутится вечно
@@ -195,11 +196,11 @@ function takeHint() {
 
 const lastLines = new Map(); // ключ → прошлая реплика: подряд одну и ту же не повторяем
 
-on('*', (name) => {
+on('*', (name, data) => {
   if (!running) return;
 
   const line = findComment(name);
-  if (line) sandy.comment(line);
+  if (line) sandy.comment({ ...line, text: fillText(line.text, data) });
 
   // Шаг ждёт одну вкладку, а открыли другую
   const awaited = current?.mode === 'free' ? current.waitFor : null;

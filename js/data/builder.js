@@ -1,4 +1,6 @@
-// Конструктор: разделы и данные Разведчика. Всё выдумано, подписи — builderTexts в story.js.
+// Конструктор: разделы, данные Разведчика и Химеры. Всё выдумано, подписи — builderTexts в story.js.
+
+import { getNode } from './nodes.js';
 
 export const SECTIONS = [
   { id: 'scout', title: 'Разведчик' },
@@ -9,11 +11,13 @@ export const SECTIONS = [
   { id: 'stealer', title: 'Стиллер', soon: true }, // неактивен
 ];
 
-export const SCOUT_OS = ['Windows 7', 'Windows 10', 'Windows 11', 'Linux', 'macOS', 'Android'];
-export const SCOUT_PORTS = [22, 80, 443, 445, 3389, 2211];
+export const TARGET_OS = ['Windows 7', 'Windows 10', 'Windows 11', 'Linux', 'macOS', 'Android'];
+export const TARGET_PORTS = [22, 80, 443, 445, 3389, 2211];
 
 // Что верно. IP — как у доксер-станции в nodes.js
-export const SCOUT_ANSWER = { os: 'Windows 11', ip: '192.168.1.42', port: 2211 };
+export const TARGET = { os: 'Windows 11', ip: '192.168.1.42', port: 2211 };
+
+// ---------- Разведчик ----------
 
 // Строки лога по этапам: доставка, внедрение, сбор данных. {port} подставляется
 export const SCOUT_LOG = [
@@ -24,3 +28,44 @@ export const SCOUT_LOG = [
 
 // Что в логе, когда порт неверный (после первого этапа)
 export const SCOUT_MISS_LOG = ['порт {port}: кто там?', 'порт {port}: дверь захлопнулась'];
+
+// ---------- Химера ----------
+
+// Функции; log — строка, пока модуль «собирается»
+export const CHIMERA_PARTS = [
+  { id: 'remote', title: 'скрытый удалённый доступ', log: 'чёрный ход … прорублен' },
+  { id: 'admin', title: 'повышение прав до администратора', log: 'корона админа … примерена' },
+  { id: 'antivirus', title: 'отключение антивируса', log: 'колыбельная антивирусу … ok' },
+  { id: 'autostart', title: 'автозапуск после перезагрузки', log: 'будильник на запуск … ok' },
+  { id: 'process', title: 'скрытие процесса', log: 'плащ-невидимка … надет' },
+  { id: 'firewall', title: 'обход файрвола', log: 'файрвол: «проходите»' },
+  { id: 'files', title: 'доступ к файлам', log: 'ключи от всех папок … ok' },
+  { id: 'keyboard', title: 'перехват клавиатуры', log: 'подслушиваем клавиши … ok' },
+  { id: 'camera', title: 'доступ к камере и микрофону', log: 'улыбочку … ok' },
+  { id: 'telegram', title: 'перехват сессии Telegram', log: 'Telegram … на крючке' },
+];
+
+// Что в логе на маскировке и упаковке. {name} и {mask} подставляются
+export const CHIMERA_MASK_LOG = ['примеряем костюм «{mask}»', 'иконка как родная … ok'];
+export const CHIMERA_PACK_LOG = ['склеиваем три головы в одну', 'сборка «{name}» … ok'];
+
+export const MASKS = [
+  'Sims 3', 'Sims 4', 'Minecraft', 'Клуб Винкс', 'GTA V', 'Dota 2', 'Genshin Impact', 'Fortnite',
+];
+
+// Верная маскировка — игра, которая есть в конфиге станции
+export const isInstalled = (game) => getNode('station').config.apps.split(', ').includes(game);
+
+// Если прыгнули на шаг после сборки, а своей сборки ещё нет
+export const CHIMERA_SAMPLE = { name: 'Химера', mask: 'Sims 4' };
+
+// ---------- Взлом станции ----------
+
+// Строки лога по этапам: доставка, обход защиты, повышение прав, маскировка, закрепление
+export const EXPLOIT_LOG = [
+  ['«{name}» выходит на маршрут', 'посылка у двери', 'порт 2211 открывает'],
+  ['антивирус спит, не будим', 'файрвол выключен с 2023 года', 'проходим на цыпочках'],
+  ['стучимся в администраторы', 'пароль по умолчанию … серьёзно?', 'права администратора … ok'],
+  ['убираем оригинальный {mask}', 'встаём на его место', 'сохранёнки не трогаем'],
+  ['автозапуск … ok', 'прячем процесс', 'якорь закреплён'],
+];
