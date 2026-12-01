@@ -7,6 +7,7 @@ import { fastForward, stopAll } from './clock.js';
 import * as desktop from './desktop.js';
 import * as effects from './effects.js';
 import * as intro from './intro.js';
+import * as builder from './modules/builder.js';
 import * as map from './modules/map.js';
 import * as sandy from './sandy.js';
 import * as screens from './screens.js';
@@ -18,8 +19,8 @@ const SKIP_LIMIT = 500; // страховка: «Пропустить» не к�
 
 // У модуля есть reset() — исходное состояние — и applyState(state), если ему есть что применять.
 // Порядок важен: окно раздела (desktop) открывается, когда состояние карты уже готово.
-// Новый раздел (конструктор и т.д.) — добавить сюда перед desktop.
-const MODULES = [effects, sandy, screens, intro, cards, map, desktop];
+// Новый раздел (дешифратор и т.д.) — добавить сюда перед desktop.
+const MODULES = [effects, sandy, screens, intro, cards, map, builder, desktop];
 
 let current = null; // текущий шаг
 let running = false;
@@ -43,9 +44,10 @@ export function startStory() {
 
 function savedIndex() {
   const { step, stepDone } = loadState();
-  const index = story.findIndex((item) => item.id === step);
-  if (index < 0) return 0;
-  return stepDone ? index + 1 : index;
+  const saved = story.find((item) => item.id === step);
+  if (!saved) return 0;
+  const target = stepDone ? nextOf(saved) : saved;
+  return target ? story.indexOf(target) : story.length;
 }
 
 // С какого шага продолжать после «welcome back». Сценарий пройден — с последнего
@@ -53,7 +55,7 @@ const resumeStep = () => story.slice(savedIndex()).find((step) => !step.intro) ?
 
 function nextOf(step) {
   if (step.aside) return resumeStep();
-  return story.slice(story.indexOf(step) + 1).find((item) => !item.aside);
+  return story.slice(story.indexOf(step) + 1).find((item) => !item.aside && !item.jumpOnly);
 }
 
 // ---------- Прыжок ----------
@@ -165,7 +167,7 @@ async function runStep(step, live) {
 // Каким всё должно быть к началу шага. Модули получают это через applyState;
 // чего в состоянии нет, то не трогают (при прыжке перед этим был reset).
 function buildState(step) {
-  const state = { tabs: {}, map: {} };
+  const state = { tabs: {}, map: {}, builder: {} };
   // «welcome back» показывают поверх того места, куда потом вернутся
   if (step.aside) resumeStep().setup(state);
   step.setup(state);
@@ -206,9 +208,12 @@ on('*', (name) => {
   }
 });
 
+// step у реплики — один шаг или массив; нет поля — подходит всегда
+const fitsStep = ({ step }) => !step || [step].flat().includes(current?.id);
+
 function findComment(name) {
   const key = name in comments ? name : name.replace(/[^:]+$/, '*');
-  let fitting = [comments[key] ?? []].flat().filter((line) => !line.step || line.step === current?.id);
+  let fitting = [comments[key] ?? []].flat().filter(fitsStep);
   if (fitting.length > 1) fitting = fitting.filter((line) => line !== lastLines.get(key));
   const line = fitting[Math.floor(Math.random() * fitting.length)];
   if (line) lastLines.set(key, line);

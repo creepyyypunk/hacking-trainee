@@ -4,6 +4,7 @@ import { initCards } from './cards.js';
 import { initDesktop } from './desktop.js';
 import { startStory } from './engine.js';
 import { initIntro } from './intro.js';
+import { initBuilder } from './modules/builder.js';
 import { initMap } from './modules/map.js';
 import { initSandy } from './sandy.js';
 import { handleReset } from './store.js';
@@ -17,6 +18,7 @@ function isDev() {
 async function start() {
   initDesktop();
   initMap(); // до initCards: карточки узлов восстанавливаются вместе с остальными
+  initBuilder();
   initCards();
   initSandy();
   initIntro();

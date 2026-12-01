@@ -84,6 +84,7 @@ export function flashCard(id) {
 // Перерисовать содержимое карточек (что-то изменилось по сюжету)
 export function refreshCards(prefix) {
   document.querySelectorAll(`.card[data-card^="${prefix}"]`).forEach(fillCard);
+  clampCards(); // могли измениться размеры
 }
 
 function fillCard(el) {

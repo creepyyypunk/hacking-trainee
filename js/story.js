@@ -5,9 +5,12 @@
 //   setup(state) — ОБЯЗАТЕЛЬНО: каким всё должно быть к началу шага, «как будто всё до него пройдено»
 //   (прыжок отладчика и ?step= опираются только на него, см. «Отладчик» в CLAUDE.md)
 //   intro — шаг до появления Сэнди; aside — вне прохода по порядку («welcome back»)
+//   jumpOnly — промежуточное состояние для отладчика: при обычном проходе пропускается
 // Реплика: { text, emotion, anchor, placement, spotlight }
 //   emotion — normal, happy, shock, sly, angry
 //   anchor  — 'center' или селектор элемента; без anchor Сэнди остаётся на месте
+
+import { SCOUT_ANSWER } from './data/builder.js';
 
 // Реплика про вкладку: подсветить её и встать под ней
 const atTab = (id, emotion, text) => ({
@@ -22,7 +25,8 @@ const say = (emotion, text) => ({ comment }) => comment({ emotion, text });
 //   screen: 'login'|'desktop',
 //   sandy: true — Сэнди на экране,
 //   tabs: { locked: 'all'|[id…], open: id|null },   нет поля — не трогать
-//   map: { layer, go, scan, cracked, select },      смысл полей — modules/map.js
+//   map: { layer, go, scan, cracked, select, station, exploit },   смысл полей — modules/map.js
+//   builder: { section, scout, fields, tried, pulse },              смысл полей — modules/builder.js
 //   cards: [{ id, x, y }],                          откреплённые карточки; нет поля — не трогать
 //   hintsShown: 0,                                  показать заново «клик — дальше» (только при прыжке)
 // }
@@ -56,7 +60,35 @@ const meetSandy = (sandy) => (state) => {
 const onMap = (map) => (state) => {
   onDesktop(['geranka'])(state);
   state.tabs.open = 'map';
-  Object.assign(state.map, { go: null, scan: 'off', cracked: false, ...map });
+  Object.assign(state.map, {
+    go: null, scan: 'off', cracked: false, station: 'blocked', exploit: false, ...map,
+  });
+};
+
+// Сеть сеснея, карточка станции открыта
+const atStation = (station, map) => onMap({
+  layer: 'sensei', scan: 'done', cracked: true, select: 'station', station, ...map,
+});
+
+// Конструктор открыт; на карте позади — сеть сеснея
+const inBuilder = (builder, station = 'recon') => (state) => {
+  atStation(station)(state);
+  state.tabs.open = 'builder';
+  Object.assign(state.builder, { pulse: null, ...builder });
+};
+
+// Разведчик открыт; misses — неверные порты, которые уже пробовали
+const inScout = (misses) => inBuilder({
+  section: 'scout',
+  scout: 'ready',
+  tried: misses,
+  fields: misses.length ? { ...SCOUT_ANSWER, port: misses.at(-1) } : {},
+});
+
+// Конфиг станции раскрыт, карта открыта, в конструкторе остался отработавший Разведчик
+const scouted = (pulse) => (state) => {
+  atStation('revealed')(state);
+  Object.assign(state.builder, { section: 'scout', scout: 'done', fields: SCOUT_ANSWER, pulse });
 };
 
 // ---------- Шаги ----------
@@ -244,16 +276,112 @@ const chapter1A = chapter('Глава 1A · сетевая карта', [
     onEnter: say('sly', 'Вот он, голубчик. Начнём со станции.'),
     waitFor: 'map:open:station',
   },
-  // 8. Доксер-станция. Часть B пошлёт station:hacked, пока шаг просто ждёт
+]);
+
+const BUILD_SCOUT = { emotion: 'normal', text: 'Собери разведчика в конструкторе.' };
+const atExploit = (emotion, text) => ({
+  text, emotion, spotlight: '#map-exploit', anchor: '#map-exploit', placement: 'bottom',
+});
+
+const chapter1B = chapter('Глава 1B · разведчик', [
+  // 1. Доксер-станция: конфиг скрыт
   {
     id: 'map-station',
     mode: 'free',
-    setup: onMap({ layer: 'sensei', scan: 'done', cracked: true, select: 'station' }),
-    waitFor: 'station:hacked',
+    setup: atStation('blocked'),
+    waitFor: 'map:hack:station',
+  },
+  // 2. Окно «Выбери эксплойт», список пуст
+  {
+    id: 'station-exploit',
+    mode: 'script',
+    setup: atStation('blocked', { exploit: true }),
+    lines: [
+      atExploit('sly', 'Готового нет. Дальше ты сама — будем писать свой.'),
+      atExploit('normal', 'Но сначала надо понять, что у него там стоит.'),
+    ],
+  },
+  // 3. В карточке появилась «Разведать»
+  {
+    id: 'station-recon',
+    mode: 'free',
+    setup: atStation('recon'),
+    waitFor: 'map:recon:station',
+  },
+  // 4. Дорога в конструктор
+  {
+    id: 'builder-open',
+    mode: 'free',
+    setup: atStation('recon'),
+    onEnter: ({ comment, pulseTab }) => {
+      pulseTab('builder');
+      comment(BUILD_SCOUT);
+    },
+    waitFor: 'tab:open:builder',
+  },
+  // 5. Конструктор открыт, раздел ещё не выбран
+  {
+    id: 'builder-scout',
+    mode: 'free',
+    setup: inBuilder({ section: null, scout: 'locked' }),
+    waitFor: 'builder:open:scout',
+  },
+  // 6. Разведчик: подбор порта
+  {
+    id: 'scout-build',
+    mode: 'free',
+    setup: inScout([]),
+    waitFor: 'builder:scout:hit',
+  },
+  {
+    id: 'scout-4-misses',
+    mode: 'free',
+    jumpOnly: true,
+    setup: inScout([22, 80, 443, 445]),
+    waitFor: 'builder:scout:hit',
+  },
+  // 7. Отправка. tried не задаём: при обычном проходе ошибки остаются как были
+  {
+    id: 'scout-send',
+    mode: 'free',
+    setup: inBuilder({ section: 'scout', scout: 'sending', fields: SCOUT_ANSWER }),
+    onEnter: play('builder:play:scout'),
+    waitFor: 'builder:scout:done',
+  },
+  // 8. Данные добыты, на карте раскрывается конфиг
+  {
+    id: 'station-look',
+    mode: 'free',
+    setup: inBuilder({ section: 'scout', scout: 'done', fields: SCOUT_ANSWER }, 'scouted'),
+    onEnter: ({ comment, pulseTab }) => {
+      pulseTab('map');
+      comment({ emotion: 'happy', text: 'Готово. Глянь конфиг на карте — и открепи, пригодится.' });
+    },
+    waitFor: 'map:reveal:station',
+  },
+  // 9. Конфиг раскрыт целиком
+  {
+    id: 'station-config',
+    mode: 'script',
+    setup: scouted(null),
+    lines: [
+      { emotion: 'happy', spotlight: '[data-card="node:station"]', text: 'Вот теперь видно всё. Пора собирать что-то посерьёзнее. Открывай Химеру.' },
+    ],
+  },
+  // 10. Химера — часть C
+  {
+    id: 'builder-chimera',
+    mode: 'free',
+    setup: scouted('chimera'),
+    onEnter: ({ pulseTab }) => pulseTab('builder'),
+    waitFor: 'builder:open:chimera',
   },
 ]);
 
-export const story = [...intro, ...tour, ...chapter1A];
+export const story = [...intro, ...tour, ...chapter1A, ...chapter1B];
+
+// Шаги, на которых в конструкторе нужен только Разведчик
+const SCOUT_STEPS = ['builder-open', 'builder-scout', 'scout-build', 'scout-4-misses'];
 
 // Реакции на события в режиме comment. Значение — реплика или массив (берётся случайная).
 // step — реакция только на этом шаге; без step — всегда.
@@ -267,7 +395,7 @@ export const comments = {
   'map:hack:mom-phone': { emotion: 'shock', text: 'Ты что, на маму руку поднимаешь? Не отвлекайся, сесней ждёт' },
   'map:hack:pokaleka': { emotion: 'normal', text: 'Его и так жизнь потрепала, оставь' },
   'map:hack:doxphone': { emotion: 'sly', text: 'Малышка, давай сначала разберёмся со станцией)' },
-  'map:hack:station': [], // часть B
+  'map:hack:station': [],
   // Любое чужое устройство
   'map:hack:*': [
     { emotion: 'normal', text: 'Не трать время, пока сесней не заметил, что мы тут исполняем' },
@@ -277,6 +405,25 @@ export const comments = {
     { emotion: 'sly', text: 'Не, этот скучный. Ищи сеснея' },
     { emotion: 'sly', text: 'Мимо. У сеснея IP замазан, ищи решётки' },
   ],
+
+  // «Разведать» ещё раз (в первый раз то же говорит шаг builder-open)
+  'map:recon:station': { step: SCOUT_STEPS, ...BUILD_SCOUT },
+
+  // Конструктор, этап разведки
+  'builder:open:scout': [],
+  'builder:open:*': {
+    step: ['station-recon', ...SCOUT_STEPS], emotion: 'normal', text: 'Нам сейчас не это. Сначала разведка.',
+  },
+
+  // Разведчик: неверный порт, по числу ошибок
+  'builder:scout:miss:1': { emotion: 'normal', text: 'Мимо. Разведчик не прижился, пробуй другой.' },
+  'builder:scout:miss:2': { emotion: 'sly', text: 'Опять мимо. Сесней не так прост.' },
+  'builder:scout:miss:3': { emotion: 'normal', text: 'Бульбик, мы так до утра будем...' },
+  'builder:scout:miss:4': { emotion: 'angry', text: 'Ещё один промах — и я сама полезу.' },
+  'builder:scout:miss:5': { emotion: 'sly', text: 'Всё, не мучайся: 2211. Нестандартный порт, хитрый жук.' },
+  // …и верный: с первой попытки / не с первой
+  'builder:scout:inside:first': { emotion: 'shock', text: 'С первого раза?! Сесней бы гордился.' },
+  'builder:scout:inside:later': { emotion: 'happy', text: 'Есть! Разведчик внутри.' },
 };
 
 // Подписи сетевой карты. Имена и конфиги узлов — в data/nodes.js
@@ -295,6 +442,10 @@ export const mapTexts = {
   scan: 'Просканировать сеть',
   scanning: 'Сканирую…',
   hack: 'Взломать',
+  recon: 'Разведать',
+  masked: 'данные скрыты',
+  exploitTitle: 'Выбери эксплойт',
+  exploitEmpty: 'нет доступных эксплойтов',
   go: 'Перейти',
   denied: 'ДОСТУП ЗАПРЕЩЁН',
   hiddenName: 'скрыто',
@@ -309,5 +460,43 @@ export const mapTexts = {
     os: 'ос',
     ports: 'порты',
     status: 'статус',
+    user: 'пользователь',
+    arch: 'архитектура',
+    cpu: 'процессор',
+    gpu: 'видеокарта',
+    ram: 'память',
+    disk: 'диск',
+    antivirus: 'антивирус',
+    firewall: 'файрвол',
+    apps: 'установлено',
+    vulns: 'уязвимости',
+  },
+};
+
+// Подписи конструктора. Разделы, порты и строки лога — в data/builder.js
+export const builderTexts = {
+  empty: 'ВЫБЕРИ, ЧТО СОБИРАЕМ',
+  stub: 'раздел ещё не подключён',
+  soon: 'coming soon',
+  scout: {
+    os: 'Целевая ОС',
+    osNone: 'не выбрана',
+    ip: 'IP цели',
+    port: 'Порт доставки',
+    tried: 'уже пробовали',
+    send: 'Собрать и отправить',
+    // Подсказки под полями
+    osEmpty: 'выбери ОС',
+    osWrong: 'не та ОС, попробуй другую',
+    ipEmpty: 'впиши IP станции',
+    ipWrong: 'это не IP станции — сверься с её карточкой на карте',
+    portEmpty: 'выбери порт',
+    portTried: 'этот порт уже пробовали',
+    // Ход отправки
+    idle: 'ожидает отправки',
+    sending: 'отправка…',
+    miss: 'разведчик не прижился',
+    done: 'Разведка завершена',
+    stages: ['доставка', 'внедрение', 'сбор данных'],
   },
 };

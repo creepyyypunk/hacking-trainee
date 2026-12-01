@@ -6,7 +6,8 @@
 //   icon   — имя из modules/icons.js
 //   x, y   — место в окне, доли 0…1. Левый верхний угол занят справкой, левый нижний — Сэнди,
 //            правый нижний — кнопкой «Просканировать сеть»
-//   config — строки карточки; подписи строк — mapTexts.fields в story.js
+//   config — строки карточки по порядку; подписи строк — mapTexts.fields в story.js
+//   open   — какие строки видны до разведки (остальные — под плашкой «данные скрыты»); нет поля — видны все
 // Узел с found: true появляется только после сканирования, с hidden: true — закрыт щитом.
 
 import { PLAYER_IP } from '../config.js';
@@ -215,14 +216,35 @@ export const LAYERS = {
   sensei: {
     nodes: [
       {
-        id: 'station', type: 'endpoint', icon: 'desktop', name: 'доксер-станция', x: 0.4, y: 0.46,
+        id: 'station', type: 'endpoint', icon: 'desktop', name: 'доксер-станция', x: 0.29, y: 0.48,
+        open: ['hostname', 'ip', 'status'],
         config: {
-          hostname: 'doxer-station', ip: '10.13.37.2', mac: 'DE:AD:••:••:••:02', kind: 'рабочая станция',
-          os: 'SesneyOS 13.37', ports: '22, 443, 3389 — все под паролем', status: 'онлайн, кулеры шумят подозрительно',
+          hostname: 'DOXER-STATION',
+          ip: '192.168.1.42',
+          status: 'доступ заблокирован',
+          user: 'sensei (администратор)',
+          os: 'Windows 11 Pro 23H2 (обновлялась 2 года назад)',
+          // TODO(автор): железо поменять на реальное
+          arch: 'x64',
+          cpu: 'Intel Core i5-12400F',
+          gpu: 'RTX 3060',
+          ram: '16 ГБ',
+          disk: 'SSD 512 ГБ · HDD 1 ТБ',
+          mac: '3C:7C:3F:██:██:42',
+          ports: '22 (ssh) · 80 (http) · 443 (https) · 445 (smb) · 3389 (rdp) · 2211 (?)',
+          antivirus: 'Защитник Windows: спит',
+          firewall: 'выключен „временно“ с 2023 года',
+          apps: 'Telegram, Steam, Sims 3, Sims 4, Minecraft, Клуб Винкс, VS Code',
+          vulns: [
+            '— SMB без патчей',
+            '— RDP с паролем по умолчанию',
+            '— игры запускаются с правами администратора',
+            '— пароль Wi‑Fi записан в блокноте на рабочем столе',
+          ].join('\n'),
         },
       },
       {
-        id: 'doxphone', type: 'endpoint', icon: 'smartphone', name: 'доксер-телефон', x: 0.64, y: 0.52,
+        id: 'doxphone', type: 'endpoint', icon: 'smartphone', name: 'доксер-телефон', x: 0.8, y: 0.42,
         config: {
           hostname: 'doxer-phone', ip: '10.13.37.3', mac: 'DE:AD:••:••:••:03', kind: 'смартфон',
           os: 'SesneyOS mobile', ports: 'закрыты', status: 'онлайн, без звука',

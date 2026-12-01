@@ -49,7 +49,7 @@ export function decryptText(el, text, ms = 1400) {
         lastDraw = time;
         const opened = Math.floor(progress * chars.length);
         el.textContent = chars
-          .map((ch, i) => (i < opened || ch === ' ' ? ch : randomGlyph()))
+          .map((ch, i) => (i < opened || ch === ' ' || ch === '\n' ? ch : randomGlyph()))
           .join('');
       }
       return true;
