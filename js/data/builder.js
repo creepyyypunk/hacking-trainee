@@ -17,6 +17,11 @@ export const SECTIONS = [
 const station = getNode('station').config;
 const VULNS = station.vulns.split('\n').map((line) => line.replace(/^—\s*/, ''));
 
+// Уязвимость-приманка: проходит проверку как верная, но взлом с ней обрывается ловушкой сеснея (map.js).
+// После этого в Химере она помечена «✗ ханипот» и недоступна
+export const HONEYPOT = VULNS.find((vuln) => vuln.includes('wifi.txt'));
+export const isHoneypot = (vuln) => vuln === HONEYPOT;
+
 // Что верно. Порта, который сработает, в конфиге не видно — его находит разведчик
 export const TARGET = {
   hostname: station.hostname,
@@ -26,7 +31,7 @@ export const TARGET = {
   user: station.user.replace(/\s*\(.*/, ''),     // «sesnei (администратор)»
   port: 2211,
   antivirus: station.antivirus.replace(/:.*/, ''), // «Защитник Windows: спит»
-  vuln: VULNS[0],                                 // подходит любая
+  vuln: VULNS[0],                                 // подходит любая (HONEYPOT — тоже, но это ловушка)
 };
 
 export const TARGET_PORTS = [22, 80, 443, 445, 3389, 2211];
@@ -91,7 +96,7 @@ export const MASKS = [
 // Верная маскировка — игра, которая есть в конфиге станции
 export const isInstalled = (game) => station.apps.split(', ').includes(game);
 
-// Если прыгнули на шаг после сборки, а своей сборки ещё нет
+// Если прыгнули на шаг после сборки, а своей сборки ещё нет. Уязвимости нет — берётся TARGET.vuln
 export const CHIMERA_SAMPLE = { name: 'Химера', mask: 'Sims 4' };
 
 // ---------- Взлом станции ----------

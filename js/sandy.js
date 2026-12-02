@@ -36,13 +36,17 @@ let scriptActive = false;
 let placement = null;      // { anchor, placement }, у которого сейчас стоит (для resize); null — сама по себе
 let side = null;           // с какой стороны от цели: от неё и пляшет текст
 let task = 0;              // номер текущей реплики: старые по нему понимают, что их заменили
-let talking = null;        // промис последнего комментария
-let said = null;           // { raw, id } — последний комментарий и номер его реплики
+let said = null;           // { raw, id } — последняя показанная реплика и номер её показа
 let moveId = 0;            // номер переезда: новый отменяет прошлый
 let moving = null;         // текущая анимация переезда
 let computing = null;      // { end } — идёт «вычисление»
 let onAdvance = null;      // что сделает клик/Enter/пробел в script-режиме
+let skipTyping = null;     // допечатать текущую реплику сразу (пока она печатается)
+let holding = null;        // оборвать выдержку показанной реплики сейчас
 let stopChoice = null;     // снимает слушатели показанного выбора
+// Два канала реплик в режиме comment (см. «Сэнди» в CLAUDE.md):
+let story = null;          // сюжетная реплика шага: { raw, line, spot, hasNext, resolve, phase } — реакцией не отменяется
+let reaction = null;       // реакция на действие игрока: { raw, line } — показывается поверх сюжета
 
 // ---------- Инициализация ----------
 
@@ -71,7 +75,7 @@ export function initSandy() {
 
   face.addEventListener('click', () => {
     if (scriptActive) advance();
-    else if (!computing) emit('sandy:click'); // что показать, решает движок
+    else if (!computing) emit('sandy:click'); // что сделать, решает движок (nudge — дальше по сюжету)
   });
   $('script-layer').addEventListener('click', advance);
   window.addEventListener('keydown', (event) => {
@@ -103,16 +107,19 @@ export async function showSandy() {
 }
 
 function advance() {
-  if (scriptActive) onAdvance?.();
+  if (!scriptActive) return;
+  if (skipTyping) skipTyping();
+  else onAdvance?.();
 }
 
 // ---------- Прыжок по сценарию и отладчик ----------
 
 // Молчит, спрятана, на своём месте. Незаконченная реплика уже никогда не завершится.
 export function reset() {
+  story = null;    // её промис не завершится никогда: проход сценария, который её ждал, уже остановлен
+  reaction = null;
   endCompute();
   clearText();
-  talking = null;
   said = null;
   stopChoice?.();
   stopChoice = null;
@@ -140,8 +147,8 @@ export function applyState({ sandy }) {
 // «Пропустить»: закончить реплику и пойти дальше; выбор — первый неубегающий вариант
 export function skipLine() {
   if (!scriptActive) return false;
-  if (onAdvance) {
-    onAdvance();
+  if (skipTyping || onAdvance) {
+    advance();
     return true;
   }
   const button = $('sandy-choices').querySelector('.choice-btn:not(.is-runaway)');
@@ -188,8 +195,7 @@ export async function endScript({ stay = false } = {}) {
 // Завершается, когда игрок нажал «дальше» или выбрал вариант
 export async function sayScript({ choice, hint, spotlight, ...raw }) {
   const line = toLine(raw);
-  const id = ++task;
-  onAdvance = null;
+  const id = nextTask();
   hideBody();
   showSpotlight(spotlight);
   setEmotion(line.emotion);
@@ -222,57 +228,152 @@ function nextClick() {
   });
 }
 
-// ---------- Режим comment ----------
+// ---------- Режим comment: два канала ----------
+// story — сюжетная реплика шага (её ставит движок, по одной за раз). Реакция её не отменяет: ставит на паузу,
+//   а когда реакция договорена, сюжетная показывается заново с начала. Вычисление — тоже пауза.
+// reaction — реакция на действие игрока (и objective по клику). Новая реакция заменяет прошлую:
+//   из нескольких подряд видна только последняя.
 
-// Завершается, когда комментарий погас или его заменили. hasNext() → true, когда за ним сразу следующий:
-// тогда держится меньше и не гаснет.
-// data — значения для {ключей} в тексте.
-export function comment(raw, { hasNext, data } = {}) {
-  talking = runComment(raw, toLine(raw, data), hasNext);
-  return talking;
+const holdMs = (line, short) => (short
+  ? Math.max(NEXT_MIN_MS, NEXT_CHAR_MS * line.text.length)
+  : Math.max(COMMENT_MIN_MS, COMMENT_CHAR_MS * line.text.length));
+
+// Сюжетная реплика. Завершается, когда её показали и выдержали (или клик по Сэнди — «дальше»),
+// а со сменой шага — сразу (dropStory). hasNext() → true, когда за ней в очереди ещё что-то: тогда держится
+// меньше и не гаснет. spot — место шага: прерванную реплику без anchor договаривает там.
+export function say(raw, { hasNext, spot: home } = {}) {
+  dropStory();
+  return new Promise((resolve) => {
+    story = {
+      raw, line: toLine(raw), spot: home, hasNext: hasNext ?? (() => false), resolve, phase: 'wait', shown: false,
+    };
+    runStory(story);
+  });
 }
 
-// Текст именно этой реплики сейчас на экране
-export const isSaying = (raw) => !body.hidden && said?.raw === raw && said.id === task;
+// Шаг кончился: недоговорённая сюжетная реплика больше не вернётся после реакции.
+// Если она сейчас на экране — догаснет сама
+export function dropStory() {
+  if (story) finishStory(story);
+}
 
-async function runComment(raw, line, hasNext) {
-  if (scriptActive || computing) return;
-  const id = ++task;
-  said = { raw, id };
-  onAdvance = null;
-  if (line.anchor) {
+function finishStory(item) {
+  if (story === item) story = null;
+  item.phase = 'done';
+  item.resolve();
+}
+
+async function runStory(item) {
+  if (story !== item || scriptActive || computing || reaction) return; // покажется, когда освободится
+  const id = nextTask();
+  said = { raw: item.raw, id };
+  // Её перебили, а Сэнди увели — договаривает на месте шага
+  const target = item.line.anchor || !item.shown || !item.spot?.anchor ? item.line : item.spot;
+  item.shown = true;
+  item.phase = 'move';
+  if (!(await present(item.line, id, target))) return;
+  item.phase = 'hold';
+  const short = item.hasNext();
+  await hold(holdMs(item.line, short));
+  if (id !== task) return;                   // перебила реакция — покажется снова
+  if (story === item) finishStory(item);     // не она — шаг уже кончился (dropStory), просто догаснет
+  if (short && item.hasNext()) return;       // текст сменит следующая
+  await fadeAway(id);
+}
+
+// Реакция на действие игрока. data — значения для {ключей} в тексте.
+// Возвращает промис: реакция договорена или её заменили.
+export function comment(raw, { data } = {}) {
+  if (scriptActive || computing) return Promise.resolve();
+  reaction = { raw, line: toLine(raw, data) };
+  return runReaction(reaction);
+}
+
+async function runReaction(item) {
+  const id = nextTask();
+  said = { raw: item.raw, id };
+  if (!(await present(item.line, id, item.line))) return;
+  await hold(holdMs(item.line, false));
+  if (id !== task || reaction !== item) return;
+  reaction = null;
+  if (story) {
+    runStory(story); // сюжет продолжается с той же реплики
+    return;
+  }
+  await fadeAway(id);
+}
+
+// Переезд к цели (если есть), эмоция, печать. false — пока шли, реплику заменили
+async function present(line, id, target) {
+  if (target?.anchor) {
     hideBody();
-    await goTo(line);
-    if (id !== task) return;
+    await goTo(target);
+    if (id !== task) return false;
   }
   resetBody();
   setEmotion(line.emotion);
   prepareText(line.text);
   await typeLine(id);
-  if (id !== task) return;
+  return id === task;
+}
 
-  const { length } = line.text;
-  if (hasNext?.()) {
-    await wait(Math.max(NEXT_MIN_MS, NEXT_CHAR_MS * length));
-    if (id !== task || hasNext()) return;
-  } else {
-    await wait(Math.max(COMMENT_MIN_MS, COMMENT_CHAR_MS * length));
-  }
-  if (id !== task) return;
+// Выдержка реплики на экране. Обрывается кликом (nudge) или следующей репликой
+function hold(ms) {
+  return new Promise((resolve) => {
+    const stop = after(ms, done);
+    function done() {
+      stop();
+      if (holding === done) holding = null;
+      resolve();
+    }
+    holding = done;
+  });
+}
+
+async function fadeAway(id) {
   await fadeOut(body, 500); // новая реплика отменяет угасание
   if (id !== task) return;
   clearText();
   setEmotion('normal');
 }
 
-// Договорила всё, что начала: и свою реплику, и реакции, которые её перебили
-export async function untilQuiet() {
-  let last = null;
-  while (last !== talking) {
-    last = talking;
-    await last;
-  }
+// Новый показ: старые печать и выдержка сворачиваются и по номеру понимают, что их заменили
+function nextTask() {
+  task += 1;
+  skipTyping = null;
+  holding?.();
+  onAdvance = null;
+  return task;
 }
+
+// Клик по аватару (не в script): а) печатается — допечатать; б) в сюжете есть что-то дальше — к нему сразу.
+// false — ничего не сделала: пусть движок покажет objective
+export function nudge() {
+  if (scriptActive || computing) return true; // тут клик ничего не делает
+  if (skipTyping) {
+    skipTyping();
+    return true;
+  }
+  if (!story) return false;
+  if (reaction) { // сюжет на паузе: реакцию — прочь, сюжет — дальше
+    reaction = null;
+    runStory(story);
+    return true;
+  }
+  if (story.phase === 'move' || story.phase === 'wait') return true; // уже идёт к своей реплике
+  if (story.hasNext()) {
+    holding?.(); // выдержку — прочь, следующая сразу
+    return true;
+  }
+  finishStory(story); // последняя реплика шага прочитана — дальше напоминание, что делать
+  return false;
+}
+
+// Текст именно этой реплики сейчас на экране
+export const isSaying = (raw) => !body.hidden && said?.raw === raw && said.id === task;
+
+// Есть недоговорённая сюжетная реплика (для отладчика)
+export const hasStory = () => Boolean(story);
 
 // ---------- «Вычисляет» ----------
 
@@ -281,6 +382,7 @@ export async function untilQuiet() {
 export function compute(ms, { glitch = false } = {}) {
   if (scriptActive) return Promise.resolve();
   endCompute();
+  reaction = null; // реакция обрывается насовсем, сюжетная реплика — ждёт конца вычисления
   clearText();
 
   const rows = Array.from({ length: CODE_ROWS }, () => codeRow(glitch));
@@ -320,6 +422,7 @@ export function endCompute() {
   $('sandy-code').hidden = true;
   hideBody();
   setEmotion('normal');
+  if (story) runStory(story); // сюжетная реплика ждала — теперь можно
 }
 
 // С glitch часть символов — мусор, часть строк — «битые»
@@ -355,7 +458,7 @@ function typeLine(id) {
   body.hidden = false;
   body.classList.add('is-typing');
   layoutBody();
-  onAdvance = () => { skipped = true; };
+  skipTyping = () => { skipped = true; };
 
   return new Promise((resolve) => {
     loop((time) => {
@@ -368,7 +471,7 @@ function typeLine(id) {
       rest.textContent = text.slice(count);
       if (count < text.length) return true;
       body.classList.remove('is-typing');
-      onAdvance = null;
+      skipTyping = null;
       resolve();
       return false;
     });
@@ -381,8 +484,7 @@ function hideBody() {
 }
 
 function clearText() {
-  task += 1; // обрывает печать и ожидание комментария
-  onAdvance = null;
+  nextTask(); // обрывает печать и выдержку
   hideBody();
 }
 
@@ -409,7 +511,7 @@ async function choose(options) {
     picked.text = picked.becomes;
     picked.runaway = false;
     picked.reaction = null;
-    const id = ++task;
+    const id = nextTask();
     setEmotion(reaction.emotion);
     prepareText(reaction.text);
     await typeLine(id);

@@ -62,7 +62,8 @@ const resumeStep = () => story.slice(savedIndex()).find((step) => !step.intro) ?
 
 function nextOf(step) {
   if (step.aside) return resumeStep();
-  return story.slice(story.indexOf(step) + 1).find((item) => !item.aside && !item.jumpOnly);
+  if (step.next) return story.find((item) => item.id === step.next); // ветка возвращается в общий порядок
+  return story.slice(story.indexOf(step) + 1).find((item) => !item.aside && !item.jumpOnly && !item.branch);
 }
 
 // ---------- Прыжок ----------
@@ -141,6 +142,7 @@ async function runStep(step, live) {
   const shortcuts = step.shortcuts ?? {};
   current = step;
   spot = step;
+  sandy.dropStory(); // недоговорённое прошлым шагом после реакции уже не вернётся
   sandy.endCompute();
   // «welcome back» — не место в сценарии, прогресс не трогает
   if (!step.aside) saveState({ step: step.id, stepDone: false });
@@ -148,6 +150,7 @@ async function runStep(step, live) {
   // Подписываемся заранее: событие может случиться, пока идут реплики
   const awaited = awaitEvents([step.waitFor, ...Object.keys(shortcuts)].filter(Boolean));
   let ended = null; // каким событием кончился шаг
+  const talk = { acted: new Set(), over: false }; // выполненные действия очереди; over — шаг кончился
   const state = buildState(step);
   for (const module of MODULES) module.applyState?.(state);
   if (state.sandy) await live(sandy.showSandy());
@@ -158,8 +161,11 @@ async function runStep(step, live) {
     if (step.waitFor) await live(awaited);
   } else {
     // Реплики ничего не ждут: шаг кончается по событию, а без waitFor — когда всё сказано
-    const talk = runTalk(step, live);
-    ended = await live(step.waitFor ? awaited : Promise.race([talk, awaited]));
+    const talking = runTalk(step, live, talk);
+    ended = await live(step.waitFor ? awaited : Promise.race([talking, awaited]));
+    // Шаг кончился раньше, чем очередь дошла до действий, — они всё равно выполняются
+    talk.over = true;
+    for (const line of step.lines ?? []) if (line.action && !talk.acted.has(line)) doAction(line, talk);
   }
   offAwaited?.();
 
@@ -186,19 +192,31 @@ async function runScript(step, live) {
   if (next?.mode !== 'script') await live(sandy.endScript({ stay: Boolean(next?.anchor) }));
 }
 
-// Обычный режим: Сэнди встаёт к цели шага и говорит, ничего не блокируя
-async function runTalk(step, live) {
+// Обычный режим: Сэнди встаёт к цели шага и идёт по очереди шага (storyQueue), ничего не блокируя.
+// Очередь — lines: реплики и действия ({ action(api) }). Реакции на клики её не отменяют — только ставят
+// реплику на паузу (sandy.say), поэтому действия выполняются всегда, когда очередь до них дошла.
+async function runTalk(step, live, talk) {
   if (step.intro) return;
   const lines = step.lines ?? [];
-  const isCurrent = () => current === step;
+  const isCurrent = () => current === step && !talk.over;
+  // Дальше в очереди есть реплика: эта держится меньше и не гаснет
+  const lineAfter = (i) => lines.slice(i + 1).some((line) => !line.action);
   if (lines[0]?.anchor) [spot] = lines;
   await live(sandy.stand(spot));
   for (const [i, line] of lines.entries()) {
     if (!isCurrent()) return;
+    if (line.action) {
+      doAction(line, talk);
+      continue;
+    }
     if (line.anchor) spot = line;
-    await live(sandy.comment(line, { hasNext: () => isCurrent() && i < lines.length - 1 }));
-    await live(sandy.untilQuiet()); // её могла перебить реакция
+    await live(sandy.say(line, { spot, hasNext: () => isCurrent() && lineAfter(i) }));
   }
+}
+
+function doAction(line, talk) {
+  talk.acted.add(line);
+  line.action(api);
 }
 
 // Каким всё должно быть к началу шага. Модули получают это через applyState;
@@ -249,8 +267,8 @@ on('*', (name, data) => {
   }
 });
 
-// step у реплики — один шаг или массив; нет поля — подходит всегда
-const fitsStep = ({ step }) => !step || [step].flat().includes(current?.id);
+// step у реплики — один шаг или массив; нет поля — подходит всегда. when() — ещё и условие (флаг из сохранения)
+const fitsStep = ({ step, when }) => (!step || [step].flat().includes(current?.id)) && (!when || when());
 
 function findComment(name) {
   const key = name in comments ? name : name.replace(/[^:]+$/, '*');
@@ -285,11 +303,16 @@ const isAway = ({ remote: onRemote }) => Boolean(onRemote) && remote.isAway();
 
 // ---------- Клик по аватару ----------
 
-// Особое действие шага или напоминание, что делать
+// 0) особое действие шага (onAvatarClick, если игрок там, где идёт шаг);
+// а) печатается — допечатать; б) в очереди шага есть что-то дальше — к нему сразу (sandy.nudge);
+// в) иначе — напоминание, что делать (не на том слое / стол не виден — позвать туда)
 on('sandy:click', () => {
   if (!running || !current) return;
-  if (isAstray(current)) emit(`map:astray:${current.layer}`, { layer: mapTexts.layers[current.layer] });
-  else if (isAway(current)) emit(`remote:astray:${remote.isOff() ? 'off' : 'mini'}`);
-  else if (current.onAvatarClick) current.onAvatarClick(api);
+  const astray = isAstray(current);
+  const away = isAway(current);
+  if (current.onAvatarClick && !astray && !away) current.onAvatarClick(api);
+  else if (sandy.nudge()) return;
+  else if (astray) emit(`map:astray:${current.layer}`, { layer: mapTexts.layers[current.layer] });
+  else if (away) emit(`remote:astray:${remote.isOff() ? 'off' : 'mini'}`);
   else if (current.objective) sandy.comment(current.objective);
 });

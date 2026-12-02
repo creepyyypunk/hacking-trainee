@@ -1,6 +1,7 @@
 // Удалённый рабочий стол: состояние и окна приложений внутри него (свои, не окна разделов мастертула).
 // Окно перетаскивается за заголовок, сворачивается, закрывается, поднимается кликом.
-// Приложение регистрирует себя: registerApp(id, { title(), icon, size(desk), render(body), dialog }).
+// Приложение регистрирует себя: registerApp(id, { title(win), icon, size(desk), render(body, win), dialog }).
+// Окно — по id; у окон-экземпляров id вида «приложение:что» (doc:todo — документ в Блокноте), приложение — до «:».
 // render зовут на каждую правку состояния из сценария: поля ввода в окне — с id, чтобы фокус пережил перерисовку.
 
 import { emit } from '../../bus.js';
@@ -10,9 +11,9 @@ import { icon } from './icons.js';
 const defaults = () => ({
   open: false,     // стол есть (после первого «Войти» на станции)
   view: 'full',    // full — на экране, mini — свёрнут в плашку в шапке, off — отключились (вернуться — «Войти» на карте)
-  windows: [],     // открытые окна приложений: explorer, notepad, viewer, locked, telegram
+  windows: [],     // открытые окна: explorer, notepad, viewer, locked, telegram, doc:<id> (документ из проводника)
   folder: 'root',  // папка в проводнике (ключ FOLDERS в data/files.js)
-  note: null,      // что открыто в Блокноте: id заметки (data/notes.js) или doc:<id> — документ
+  note: null,      // открытая заметка в Блокноте (id из data/notes.js); документы — отдельными окнами doc:<id>
   photo: null,     // фото в просмотрщике
   scan: 'off',     // скан зашифрованной папки: off (кнопки нет) | ready | running | done
   telegram: false, // Телеграм на панели задач активен
@@ -36,6 +37,8 @@ let busy = false;            // идёт сцена: окна не закрыт�
 export function registerApp(id, app) {
   apps.set(id, app);
 }
+
+const appOf = (id) => apps.get(id) ?? apps.get(id.split(':')[0]);
 
 export function resetCore() {
   Object.assign(state, defaults());
@@ -113,13 +116,13 @@ export function focus(id) {
 // Перерисовать содержимое (что-то изменилось по сюжету)
 export function render(id) {
   const win = wins.get(id);
-  const app = apps.get(id);
+  const app = appOf(id);
   if (!win || !app) return;
-  win.el.querySelector('.rw-title').textContent = app.title();
+  win.el.querySelector('.rw-title').textContent = app.title(id);
   // Перерисовка посреди ввода (сменился шаг) не должна выбивать курсор из поля
   const typing = win.body.contains(document.activeElement) ? document.activeElement.id : '';
   win.body.replaceChildren();
-  app.render(win.body);
+  app.render(win.body, id);
   if (typing) win.body.querySelector(`#${typing}`)?.focus();
 }
 
@@ -151,10 +154,11 @@ function changed() {
 // ---------- Окно ----------
 
 function createWin(id) {
-  const app = apps.get(id);
+  const app = appOf(id);
   const el = document.createElement('section');
   el.className = `rw ${app.dialog ? 'is-dialog' : ''}`;
   el.dataset.app = id;
+  el.dataset.kind = id.split(':')[0];
   el.innerHTML = `
     <header class="rw-head">
       ${icon(app.icon, 'rw-icon')}

@@ -7,14 +7,16 @@ import {
 } from '../cards.js';
 import { animate, wait } from '../clock.js';
 import { PLAYER_IP } from '../config.js';
-import { EXPLOIT_LOG } from '../data/builder.js';
+import { EXPLOIT_LOG, isHoneypot } from '../data/builder.js';
 import { getNode, layerOf, LAYERS } from '../data/nodes.js';
+import { HONEYPOT_TEXT } from '../data/secrets.js';
 import { freezeTabs, openTab, registerTab } from '../desktop.js';
 import { decryptText, fadeOut, glitch, shake } from '../effects.js';
 import { BREACH, MAP_TIMING as T } from '../map-config.js';
 import { compute } from '../sandy.js';
 import { createSmear, fillSmeared } from '../smear.js';
 import { play } from '../sound.js';
+import { saveState } from '../store.js';
 import { mapTexts } from '../story.js';
 import { fillText } from '../text.js';
 import { resetBreach, runBreach, runGlitch } from './breach.js';
@@ -43,6 +45,7 @@ const DEFAULTS = {
   exploit: false, // открыто окно «Выбери эксплойт»
   build: null,    // сборка игрока в списке эксплойтов: { name, mask }
   attack: 'off',  // взлом станции: off | picked (эксплойт выбран) | sending
+  trap: false,    // открыто уведомление от сеснея: сработал ханипот (сборка с уязвимостью-приманкой)
 };
 const state = { ...DEFAULTS };
 
@@ -77,7 +80,7 @@ export const getProgress = () => {
   const scans = Object.entries(state.scans).map(([layer, scan]) => `${layer} ${scan}`).join(', ');
   return `до ${state.open.at(-1)} · скан: ${scans || '—'}`;
 };
-export const getStation = () => `${state.station} · взлом ${state.attack}`;
+export const getStation = () => `${state.station} · взлом ${state.attack}${state.trap ? ' · ханипот' : ''}`;
 
 // Окно карты закрывает desktop.reset — вместе с ним останавливается и граф
 export function reset() {
@@ -90,6 +93,7 @@ export function reset() {
   revealed = 0;
   revealing = false;
   resetBreach();
+  document.querySelectorAll('.trap-flash').forEach((el) => el.remove());
   const desktop = document.getElementById('desktop-ui');
   desktop.inert = false;
   desktop.classList.remove('is-breach');
@@ -253,6 +257,15 @@ function setExploit(open) {
   view?.refresh();
 }
 
+// Уведомление о ханипоте прочитано
+function closeTrap() {
+  if (!state.trap) return;
+  play('key');
+  state.trap = false;
+  view?.refresh();
+  emit('map:trap:close');
+}
+
 // ---------- Конфиг доксер-станции: скрытые строки и их раскрытие ----------
 
 const isRevealed = () => state.station === 'revealed' || state.station === 'open';
@@ -394,6 +407,18 @@ function mountMap({ body, titleEl, infoEl }) {
         </header>
         <div class="exploit-body"></div>
       </section>
+    </div>
+    <div class="trap" hidden>
+      <section class="trap-box" id="map-trap" role="alertdialog" aria-labelledby="map-trap-title">
+        <header class="trap-head">
+          <span class="trap-dot" aria-hidden="true"></span>
+          <h3 id="map-trap-title">${mapTexts.trap.title}</h3>
+          <button class="icon-btn" type="button" aria-label="Закрыть">✕</button>
+        </header>
+        <p class="trap-from">${mapTexts.trap.from}</p>
+        <p class="trap-text"></p>
+        <div class="trap-actions"><button class="btn trap-ok" type="button">${mapTexts.trap.ok}</button></div>
+      </section>
     </div>`;
   body.prepend(root);
 
@@ -401,6 +426,11 @@ function mountMap({ body, titleEl, infoEl }) {
   const scanEl = root.querySelector('.map-scan');
   const graphEl = root.querySelector('.map-graph');
   const exploitEl = root.querySelector('.exploit');
+  const trapEl = root.querySelector('.trap');
+  trapEl.querySelector('.trap-text').textContent = HONEYPOT_TEXT;
+  trapEl.addEventListener('click', (event) => {
+    if (event.target === trapEl || event.target.closest('.icon-btn, .trap-ok')) closeTrap();
+  });
   let card = null; // { id, el, dx, dy } — карточка и её сдвиг от узла
   let layerTask = 0;
   let exploitDrawn = null; // что нарисовано в окне эксплойтов
@@ -483,6 +513,7 @@ function mountMap({ body, titleEl, infoEl }) {
     root.classList.toggle('is-scanning', scan === 'running');
     exploitEl.hidden = !state.exploit;
     drawExploit();
+    trapEl.hidden = !state.trap;
 
     const node = getNode(selected.get(state.layer));
     if (node && graph.el(node.id) && card?.id !== node.id) openCard(node);
@@ -763,8 +794,10 @@ function playCrack() {
   }).then(() => emit('map:crack:done'));
 }
 
-// Взлом станции: ход — в окне эксплойтов, финал — ещё и в карточке станции
+// Взлом станции: ход — в окне эксплойтов, финал — ещё и в карточке станции.
+// Сборка с уязвимостью-приманкой — ловушка: обрыв на «обходе защиты» (playTrap)
 function playExploit() {
+  if (isHoneypot(state.build?.vuln)) return playTrap();
   return scene(async ({ root, getRun }) => {
     const { build } = state;
     const run = getRun();
@@ -797,6 +830,55 @@ function playExploit() {
     for (const dd of stationRows('status')) decryptText(dd, mapTexts.granted, T.attackCard);
     await wait(T.attackCard);
   }).then(() => emit('map:exploit:done'));
+}
+
+// Ханипот: доставка как обычно, на «обходе защиты» — обрыв: помехи, красная вспышка, тряска,
+// «HONEYPOT DETECTED». Сборка спалена (уходит из списка эксплойтов), всплывает уведомление от сеснея
+function playTrap() {
+  return scene(async ({ root, getRun }) => {
+    const { build } = state;
+    const run = getRun();
+    const box = root.querySelector('.exploit-box');
+    const [delivery, bypass] = EXPLOIT_LOG.map((lines) => lines.map((line) => fillText(line, build)));
+    const total = T.attackStart + T.attackStages[0] + T.trapCut + T.trapGlitch + T.trapHold;
+    compute(total, { glitch: true });
+
+    await wait(T.attackStart);
+    const stages = exploitStages(build);
+    jolt(box);
+    glitch(run.setTitle(stages[0]), T.attackJolt);
+    await run.stage(0, delivery, T.attackStages[0], run.range(0));
+    run.pass(0);
+    jolt(box);
+    glitch(run.setTitle(stages[1]), T.attackJolt);
+    run.start(1, T.attackStages[1], run.range(1));
+    run.log(bypass[0]);
+    await wait(T.trapCut);
+
+    // Обрыв
+    saveState({ honeypotTriggered: true });
+    play('error');
+    runGlitch(T.trapGlitch, { dim: 0.45 });
+    redFlash();
+    shake(box, 12, T.trapShake);
+    run.log(mapTexts.trap.log);
+    run.fail(1, mapTexts.trap.detected, T.trapGlitch);
+    box.querySelector('.exploit-status .glitch').textContent = mapTexts.trap.intercepted;
+    box.querySelector('.exploit-status .glitch').dataset.text = mapTexts.trap.intercepted;
+    await wait(T.trapGlitch + T.trapHold);
+
+    setMap({ exploit: false, attack: 'off', build: null, trap: true });
+    play('error');
+  }).then(() => emit('map:exploit:honeypot'));
+}
+
+// Красная вспышка на весь экран
+function redFlash() {
+  const flash = document.createElement('div');
+  flash.className = 'trap-flash';
+  document.body.append(flash);
+  animate(flash, { opacity: [0, 0.55, 0.1, 0.35, 0] }, { duration: T.trapFlash, easing: 'ease-out' })
+    .finished.finally(() => flash.remove());
 }
 
 // Лёгкий глитч окна на переходах

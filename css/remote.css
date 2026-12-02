@@ -518,6 +518,7 @@ body.is-dragging-file #tab-decrypt.is-drop-over { background: rgb(124 224 195 / 
   overflow-wrap: anywhere;
   user-select: text;
 }
+.np-doc { height: 100%; } /* документ из проводника: только текст, без списка заметок */
 .np-empty { display: grid; height: 100%; place-items: center; color: var(--dim); font-size: 12px; }
 
 /* Битые данные в заметке */

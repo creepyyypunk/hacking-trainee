@@ -1,5 +1,8 @@
-// Блокнот на доксер-станции: заметки слева, текст справа, только чтение.
-// Заметки — data/notes.js, документы из «Документов» — data/files.js (DOCS), подписи — remoteTexts.notepad.
+// Блокнот на доксер-станции, только чтение. Два режима:
+// - notepadApp — открыт с панели задач: заметки слева, текст справа (state.note — открытая заметка);
+// - docApp — .txt из проводника: только этот файл, заголовок окна — имя файла. Каждый файл — своё окно
+//   с id doc:<id> (окна у core.js — по id, приложение — по части до двоеточия).
+// Заметки — data/notes.js, документы — data/files.js (DOCS), подписи — remoteTexts.notepad.
 // [[BROKEN]] в тексте — красная глитч-плашка «▓▓ ДАННЫЕ УДАЛЕНЫ ▓▓».
 
 import { emit } from '../../bus.js';
@@ -11,19 +14,19 @@ import { render as renderWin, state } from './core.js';
 
 const TEXT = remoteTexts.notepad;
 
-const docId = (note) => (note?.startsWith('doc:') ? note.slice(4) : null);
-const docName = (id) => FOLDERS.documents.items.find((item) => item.id === id).name;
+// Окно документа: doc:<id> ↔ id в DOCS
+export const docWin = (id) => `doc:${id}`;
+const docOf = (win) => win.slice(4);
+export const docName = (id) => FOLDERS.documents.items.find((item) => item.id === id).name;
 
-// Что открыто: { title, date, text } или null
-function current() {
-  const doc = docId(state.note);
-  if (doc) return { title: docName(doc), date: '', text: DOCS[doc].text };
-  return getNote(state.note) ?? null;
-}
+// ---------- Заметки (с панели задач) ----------
 
 export const notepadApp = {
   icon: 'notepad',
-  title: () => (current() ? `${current().title} — ${TEXT.title}` : TEXT.title),
+  title: () => {
+    const note = getNote(state.note);
+    return note ? `${note.title} — ${TEXT.title}` : TEXT.title;
+  },
   size: ({ w, h }) => ({ w: Math.min(720, w - 40), h: Math.min(440, h - 30) }),
   render: renderNotepad,
 };
@@ -37,23 +40,12 @@ function renderNotepad(body) {
   const list = body.querySelector('.np-list');
   const page = body.querySelector('.np-page');
 
-  // Открытый из проводника документ — отдельно, над заметками
-  const doc = docId(state.note);
-  if (doc) {
-    addText(list, 'p', 'np-group', TEXT.file);
-    list.append(createItem(state.note, docName(doc), ''));
-  }
   addText(list, 'p', 'np-group', TEXT.notes);
   for (const note of NOTES) list.append(createItem(note.id, note.title, note.date));
 
-  const open = current();
-  if (!open) {
-    addText(page, 'p', 'np-empty', TEXT.empty);
-    return;
-  }
-  addText(page, 'h3', 'np-title', open.title);
-  if (open.date) addText(page, 'p', 'np-date', open.date);
-  fillText(addText(page, 'div', 'np-text', ''), open.text);
+  const open = getNote(state.note);
+  if (open) fillPage(page, open);
+  else addText(page, 'p', 'np-empty', TEXT.empty);
 }
 
 function createItem(id, title, date) {
@@ -67,12 +59,35 @@ function createItem(id, title, date) {
   return button;
 }
 
+// Уже открытую — не перерисовываем, но событие шлём: шаг, который её ждёт, не должен застрять
 function openNote(id) {
-  if (id === state.note) return;
-  play('key');
-  state.note = id;
-  renderWin('notepad');
-  if (!docId(id)) emit(`remote:note:${id}`);
+  if (id !== state.note) {
+    play('key');
+    state.note = id;
+    renderWin('notepad');
+  }
+  emit(`remote:note:${id}`);
+}
+
+// ---------- Один документ (из проводника) ----------
+
+export const docApp = {
+  icon: 'notepad',
+  title: (win) => `${docName(docOf(win))} — ${TEXT.title}`,
+  size: ({ w, h }) => ({ w: Math.min(520, w - 40), h: Math.min(360, h - 30) }),
+  render(body, win) {
+    body.innerHTML = '<article class="np-page np-doc"></article>';
+    const id = docOf(win);
+    fillPage(body.querySelector('.np-page'), { title: docName(id), text: DOCS[id].text });
+  },
+};
+
+// ---------- Общее ----------
+
+function fillPage(page, { title, date, text }) {
+  addText(page, 'h3', 'np-title', title);
+  if (date) addText(page, 'p', 'np-date', date);
+  fillText(addText(page, 'div', 'np-text', ''), text);
 }
 
 // Текст с битыми кусками

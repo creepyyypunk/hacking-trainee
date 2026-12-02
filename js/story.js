@@ -2,7 +2,7 @@
 // Автор в репликах — «сесней», это не опечатка. Как говорит Сэнди — «Характер Сэнди» в CLAUDE.md.
 //
 // Шаг: { id, mode: 'script'|'free', setup, objective, lines, anchor, placement, layer, spotlight, choice, waitFor,
-//        shortcuts, onEnter, onDone, onAvatarClick }
+//        shortcuts, branch, next, onEnter, onDone, onAvatarClick }
 //   setup(state) — ОБЯЗАТЕЛЬНО: каким всё должно быть к началу шага, «как будто всё до него пройдено»
 //   (прыжок отладчика и ?step= опираются только на него, см. «Отладчик» в CLAUDE.md)
 //   objective — ОБЯЗАТЕЛЬНО (кроме intro): что делать сейчас, клик по аватару Сэнди
@@ -14,6 +14,7 @@
 //   onAvatarClick({ comment, compute, emit, isSaying }) — вместо objective
 //   intro — шаг до появления Сэнди; aside — вне прохода по порядку («welcome back»)
 //   jumpOnly — промежуточное состояние для отладчика: при обычном проходе пропускается
+//   branch — ветка: в обычном порядке шагов её нет, попадают через shortcuts; next — id шага после неё
 // Реплика: строка, массив вариантов или { text, emotion, anchor, placement, spotlight }, text — строка или массив.
 //   Вариант — случайный, без повтора прошлого (pick в text.js)
 //   emotion — normal, happy, shock, sly, angry
@@ -47,6 +48,8 @@ const AT_PINNED = spot('.card.is-floating[data-card="node:station"]', 'top'); //
 const AT_RUN = spot('.chimera-side', 'bottom'); // под ходом сборки: форму не закрывает
 const atAction = (action, placement) => spot(`.card[data-card="node:station"] [data-action="${action}"]`, placement);
 const atSection = (id) => spot(`.builder-item[data-section="${id}"]`, 'right');
+const AT_VULN = spot('.field[data-field="vuln"]', 'right');
+const AT_TRAP = spot('#map-trap', 'right'); // уведомление от сеснея: ханипот
 
 // Глава 2. Стол свёрнут — Сэнди у плашки в шапке, развёрнут — у цели на столе (видна только одна из них)
 const AT_PILL = spot('#remote-pill', 'bottom');
@@ -88,9 +91,9 @@ const AT_DECODE = spot('#decrypt-decode', 'right');
 //   screen: 'login'|'desktop',
 //   sandy: true — Сэнди на экране,
 //   tabs: { locked: 'all'|[id…], open: id|null },   нет поля — не трогать
-//   map: { layer, open, scans, denied, cracked, select, station, exploit, build, attack },   смысл полей — modules/map.js
+//   map: { layer, open, scans, denied, cracked, select, station, exploit, build, attack, trap },  смысл — modules/map.js
 //   scout: { status, open, fields, tried },         окно «Разведчик»; смысл — modules/scout.js
-//   builder: { section, chimera, build, brute, bruteForm, bruteTried, bruteHint },  смысл — modules/builder-core.js
+//   builder: { section, chimera, build, honeypot, brute, bruteForm, bruteTried, bruteHint },  смысл — builder-core.js
 //   phone: { status, forward, sms, toast },         доксер-телефон (глава 3); смысл — modules/phone.js
 //   remote: { open, view, windows, folder, note, photo, scan, telegram, tg, history, chat },
 //                                                   стол сеснея и Телеграм на нём; смысл — modules/remote/core.js
@@ -131,7 +134,7 @@ const onMap = ({ scans, ...map }) => (state) => {
   state.tabs.open = 'map';
   Object.assign(state.map, {
     scans: { local: 'ready', ...scans },
-    denied: false, cracked: false, station: 'blocked', exploit: false, build: null, attack: 'off', ...map,
+    denied: false, cracked: false, station: 'blocked', exploit: false, build: null, attack: 'off', trap: false, ...map,
   });
 };
 
@@ -176,15 +179,26 @@ const inBuilder = (builder, map) => (state) => {
   Object.assign(state.builder, builder);
 };
 
-// Сборка игрока { name, mask }: сохраняется, когда Химера собрана верно
-const myBuild = () => loadState().chimera ?? CHIMERA_SAMPLE;
+// Сборка игрока { name, mask, vuln }: сохраняется, когда Химера собрана верно.
+// Нет уязвимости (старое сохранение, образец) — берётся TARGET.vuln
+const myBuild = () => ({ vuln: TARGET.vuln, ...(loadState().chimera ?? CHIMERA_SAMPLE) });
 
-// Химера открыта; filled — форма целиком заполнена
+// Химера открыта; filled — форма целиком заполнена (цель — из конфига, имя, маскировка, уязвимость — игрока)
 const chimera = (status, filled) => ({
   section: 'chimera',
   chimera: status,
-  build: filled ? { ...myBuild(), ...TARGET, parts: CHIMERA_PARTS.map(({ id }) => id) } : {},
+  build: filled ? { ...TARGET, ...myBuild(), parts: CHIMERA_PARTS.map(({ id }) => id) } : {},
 });
+
+// Ханипот сработал: Химера снова открыта для сборки, всё введённое на месте, кроме уязвимости;
+// приманка в списке — «✗ ханипот»
+const burned = () => {
+  const builder = chimera('ready', true);
+  builder.build.vuln = '';
+  builder.honeypot = true;
+  return builder;
+};
+const honeypotMap = (trap) => ({ build: null, trap }); // сборка спалена — в списке эксплойтов пусто
 const inChimera = (status, filled) => (state) => inBuilder(chimera(status, filled))(state);
 
 // Химера собрана, карта открыта, сборка — в списке эксплойтов
@@ -245,6 +259,11 @@ const tour = chapter('Этап 2 · экскурсия', [
     lines: [
       { emotion: 'normal', anchor: 'center', text: 'Йоу! Так вот ты какая, Бульбик. Я Сэнди — напарница, ассистент и, если запалят, адвокат.' },
       { emotion: 'sly', anchor: 'center', text: 'Сесней велел провести тебе экскурсию. Скукотища, но для тебя — так и быть. Погнали, быстро.' },
+      {
+        emotion: 'normal',
+        anchor: 'center',
+        text: 'И запомни: всегда дослушивай меня до конца — я по делу говорю. Не успела прочитать или отвлеклась — тыкни на меня, подскажу, что делать.',
+      },
     ],
   },
   {
@@ -493,7 +512,7 @@ const chapter1A = chapter('Глава 1A · сетевая карта', [
     mode: 'free',
     ...START_WITH_STATION,
     setup: inSesnei(),
-    lines: [{ emotion: 'sly', text: 'Вот он, голубчик. Начнём со станции.' }],
+    lines: [{ emotion: 'sly', text: 'Вот оно, логово сеснея. Начнём со станции.' }],
   },
   // …и она же, когда игрок вернулся на прошлые слои
   { id: 'back-local', mode: 'free', jumpOnly: true, ...START_WITH_STATION, setup: inSesnei({ layer: 'local' }) },
@@ -735,6 +754,68 @@ const chapter1C = chapter('Глава 1C · Химера', [
     ...AT_EXPLOIT,
     onEnter: play('map:play:exploit'),
     waitFor: 'map:exploit:done',
+    // Сборка с уязвимостью-приманкой: обрыв, ветка «ханипот»
+    shortcuts: { 'map:exploit:honeypot': 'honeypot' },
+  },
+  // Ветка (branch): ханипот сработал. Сборку спалили — пересобираем с другой уязвимостью, дальше как обычно
+  {
+    id: 'honeypot',
+    mode: 'free',
+    branch: true,
+    layer: 'sesnei',
+    objective: [
+      'Химеру спалили. В конструктор — собирай заново, уязвимость другую.',
+      'Конструктор, малышка. Пересобираем, и без вайфая этого.',
+    ],
+    setup: (state) => {
+      scouted('revealed', honeypotMap(true))(state);
+      Object.assign(state.builder, burned());
+    },
+    ...AT_TRAP,
+    lines: [
+      {
+        emotion: 'angry',
+        ...AT_TRAP,
+        text: [
+          'Он нас развёл! Это ловушка, приманка!',
+          'Чёрт! Он нас развёл! Это ловушка, приманка!',
+          'Он нас развёл, жук! Это приманка была, ловушка!',
+        ],
+      },
+      {
+        emotion: 'angry',
+        ...AT_BUILDER_TAB,
+        text: [
+          'Химеру спалили. Собирай заново — и уязвимость выбери другую.',
+          'Химера спалена. Собирай новую — и уязвимость бери другую, малышка.',
+          'Всё, Химеру спалили. Заново собираем — только уязвимость другую.',
+        ],
+      },
+    ],
+    waitFor: 'tab:open:builder',
+    next: 'chimera-rebuild',
+  },
+  {
+    id: 'chimera-rebuild',
+    mode: 'free',
+    branch: true,
+    objective: [
+      'Уязвимость — любую, кроме вайфая. И жми „Собрать“.',
+      'Другую дыру из конфига, малышка. Вайфай — приманка.',
+    ],
+    setup: (state) => inBuilder(burned(), honeypotMap(false))(state),
+    ...AT_VULN,
+    lines: [{
+      emotion: 'sly',
+      ...AT_VULN,
+      text: [
+        'Всё на месте, кроме дыры. Бери любую, только не вайфай — он приманка.',
+        'Остальное я сохранила. Уязвимость — другую, и жми „Собрать“.',
+        'Вайфай я пометила, не промахнёшься. Другую дыру — и собирай.',
+      ],
+    }],
+    waitFor: 'builder:chimera:hit',
+    next: 'chimera-assemble',
   },
   // 7. Доступ разрешён
   {
@@ -1006,7 +1087,7 @@ const chapter2 = chapter('Глава 2 · стол сеснея', [
       ...AT_DUMP,
       text: [
         'Есть! Это заголовок папки. Тащи его в дешифратор — прямо мышкой на вкладку.',
-        'Вот он, голубчик. Перетащи на „Дешифратор“ или жми кнопку.',
+        'Вот он, красавчик. Перетащи на „Дешифратор“ или жми кнопку.',
         'Достали заголовок! Теперь в дешифратор его, малышка.',
       ],
     }],
@@ -1059,6 +1140,11 @@ const chapter2 = chapter('Глава 2 · стол сеснея', [
       { emotion: 'sly', ...AT_NOTEPAD, text: 'Блокнот — на панели задач у него на столе.' },
     ],
     waitFor: 'remote:open:notepad',
+    // Блокнот уже открыт на столе — игрок сразу кликает по заметкам
+    shortcuts: {
+      ...Object.fromEntries(['movies', 'games', 'shop', 'keys'].map((id) => [`remote:note:${id}`, 'notepad-open'])),
+      'remote:note:gift': 'gift-note',
+    },
   },
   // 6. Блокнот
   {
@@ -1326,7 +1412,8 @@ const chapter3 = chapter('Глава 3 · телеграм', [
       },
     ],
     waitFor: 'remote:folder:cache',
-    shortcuts: { 'decrypt:add:cache': 'cache-loaded' },
+    // Проводник и так стоит в cache — кликнула по cache.tdb или сразу отправила его
+    shortcuts: { 'remote:tdb:tdb': 'cache-found', 'decrypt:add:cache': 'cache-loaded' },
   },
   // 11. cache.tdb — в дешифратор
   {
@@ -1430,7 +1517,7 @@ const chapter3 = chapter('Глава 3 · телеграм', [
       ...AT_TG_CHATS,
       text: [
         'Есть! Всё вернулось. Читай, малышка — он где-то проболтался.',
-        'Вот они, голубчики. Читай всё — ищем, где он про папку писал.',
+        'Попались, шептуны. Читай всё — ищем, где он про папку писал.',
         'Восстановили! Ну, сесней, посмотрим, с кем ты шепчешься.',
       ],
     }],
@@ -1491,6 +1578,7 @@ export const story = [
 // Шаги, на которых нужна разведка / Химера
 const RECON_STEPS = ['station-exploit', 'station-recon', 'scout-build', 'scout-4-misses'];
 const CHIMERA_STEPS = ['station-config', 'builder-chimera', 'chimera-build', 'chimera-filled'];
+const HONEYPOT_STEPS = ['honeypot', 'chimera-rebuild']; // ханипот: Химеру спалили, пересобираем
 
 // Полезла в конструктор до разведки
 const NOT_NOW = {
@@ -1504,7 +1592,7 @@ const NOT_NOW = {
   ],
 };
 const TOO_WEAK = {
-  step: CHIMERA_STEPS,
+  step: [...CHIMERA_STEPS, ...HONEYPOT_STEPS],
   emotion: 'sly',
   text: [
     'Слабовато. Нужно что-то помощнее — глянь Химеру.',
@@ -1660,6 +1748,16 @@ export const comments = {
   ],
   // Станция: сборки Химеры ещё нет (первый раз отвечает шаг station-exploit)
   'map:hack:station': [
+    {
+      step: HONEYPOT_STEPS,
+      emotion: 'angry',
+      ...AT_BUILDER_TAB,
+      text: [
+        'Чем ломать? Химеру спалили. Собирай новую.',
+        'Нечем, малышка, нашу зверушку спалили. В конструктор.',
+        'Пусто. Ханипот сожрал Химеру — пересобирай.',
+      ],
+    },
     {
       step: RECON_STEPS,
       emotion: 'normal',
@@ -1945,7 +2043,23 @@ export const comments = {
   },
   'remote:doc:todo': { emotion: 'sly', text: '„Спрятать папку получше“? Поздно, мы уже тут.' },
   'remote:doc:passwords': { emotion: 'sly', text: 'Хоть тут не дурак. Почти.' },
-  'remote:doc:wifi': { emotion: 'happy', text: 'Блокнот на рабочем столе... Сесней, ты гений.' },
+  // Ханипот срабатывал — теперь понятно, откуда приманка (флаг honeypotTriggered в сохранении)
+  'remote:doc:wifi': [
+    {
+      when: () => Boolean(loadState().honeypotTriggered),
+      emotion: 'sly',
+      text: [
+        'А вот и наш вайфай... Теперь понятно, почему нас развели. Приманка, жук.',
+        'Вот он, вайфай-приманка. Пароля тут и не было — нас просто развели. Жук.',
+        'А вот и вайфай... Ясно, на что он нас поймал. Приманка, жук.',
+      ],
+    },
+    {
+      when: () => !loadState().honeypotTriggered,
+      emotion: 'happy',
+      text: 'Блокнот на рабочем столе... Сесней, ты гений.',
+    },
+  ],
   'remote:doc:*': { emotion: 'normal', text: ['Читай, читай. Вдруг проговорился.', 'Ничего такого. Дальше.'] },
   'remote:dump:header': {
     emotion: 'normal',
@@ -2252,6 +2366,15 @@ export const mapTexts = {
   exploitDone: 'станция наша',
   exploitDenied: 'доступ запрещён',
   granted: 'доступ разрешён',
+  // Ханипот: обрыв взлома и уведомление от сеснея (сам текст — HONEYPOT_TEXT в data/secrets.js)
+  trap: {
+    detected: 'HONEYPOT DETECTED',
+    log: 'HONEYPOT DETECTED · соединение перехвачено',
+    intercepted: 'соединение перехвачено',
+    title: 'DOXER-STATION · системное уведомление',
+    from: 'от: sesnei',
+    ok: 'ОК',
+  },
   phoneHacking: 'взлом…',
   go: 'Перейти',
   enter: 'Войти',
@@ -2322,7 +2445,12 @@ export const builderTexts = {
         wrong: 'порт разведчика',
       },
       antivirus: { label: 'Антивирус для отключения', placeholder: 'кто там спит' },
-      vuln: { label: 'Уязвимость для входа', placeholder: 'любая дыра из конфига' },
+      vuln: {
+        label: 'Уязвимость для входа',
+        placeholder: 'любая дыра из конфига',
+        burnedMark: '✗ ханипот',              // приманка в списке после ловушки
+        burned: 'это ханипот — бери другую',   // подсказка, если её всё-таки выбрали
+      },
     },
     targetEmpty: 'пусто — сверь с конфигом',
     targetWrong: 'сверь с конфигом',
@@ -2419,7 +2547,6 @@ export const remoteTexts = {
     title: 'Блокнот',
     list: 'Заметки',
     notes: 'заметки',
-    file: 'файл',
     empty: 'выбери заметку слева',
     broken: '▓▓ ДАННЫЕ УДАЛЕНЫ ▓▓',
   },

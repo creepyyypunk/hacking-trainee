@@ -391,7 +391,11 @@ function onBroken(el) {
 }
 
 function openChat(id) {
-  if (restoring || id === state.chat) return;
+  if (restoring) return;
+  if (id === state.chat) { // уже открыт: не перерисовываем, но шаг, который ждёт ключ, не должен застрять
+    if (id === KEY_CHAT && isRestored(id)) emit('tg:key:seen');
+    return;
+  }
   play('key');
   state.chat = id;
   renderWin('telegram');

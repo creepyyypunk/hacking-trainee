@@ -8,6 +8,7 @@ const defaults = () => ({
   section: null,     // открытый раздел
   chimera: 'locked', // Химера: locked | ready | building | done
   build: {},         // введённое в Химере: { name, parts, mask } и поля цели (TARGET_FIELDS)
+  honeypot: false,   // ханипот сработал: уязвимость-приманка в Химере помечена «✗ ханипот» и недоступна
   brute: 'locked',   // Брутфорс (глава 2): locked | ready | done (все словари испробованы)
   bruteForm: {},     // введённое в Брутфорсе: { target, dict, threads }
   bruteTried: [],    // испробованные словари (живут до перезагрузки)

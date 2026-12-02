@@ -314,6 +314,66 @@
 }
 .exploit-status.is-ok { color: var(--accent); }
 .exploit-status.is-ok .glitch::before { color: var(--text); }
+/* Ханипот: обрыв — красным, это ловушка, а не обычная неудача */
+.exploit .run.is-failed .run-title,
+.exploit .run-stages .is-failed,
+.exploit .run.is-failed .run-log li:last-child { color: var(--danger); }
+.exploit .run.is-failed .run-fill { background: var(--danger); }
+
+/* Красная вспышка при срабатывании ханипота (map.js → redFlash) */
+.trap-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: radial-gradient(circle at 50% 45%, rgb(229 72 77 / .9), rgb(229 72 77 / .55) 60%, rgb(120 10 14 / .7));
+  mix-blend-mode: screen;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---------- Уведомление от сеснея: ханипот ---------- */
+/* Стиль «системное уведомление цели»: моно, строго, без мятного */
+.trap {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / .62);
+  animation: map-appear calc(.18s * var(--time)) ease-out;
+}
+.desktop-ui:has(.trap:not([hidden])) .cards-layer { opacity: 0; }
+.desktop-ui:has(.trap:not([hidden])) .cards-layer .card { pointer-events: none; }
+.trap-box {
+  width: 420px;
+  padding: 0 18px 16px;
+  background: #121315;
+  border: 1px solid rgb(229 72 77 / .55);
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px rgb(229 72 77 / .12), 0 18px 48px rgb(0 0 0 / .6);
+  font-family: var(--mono);
+}
+.trap-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 0 -8px 0 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.trap-head h3 {
+  flex: 1;
+  margin: 0;
+  color: var(--danger);
+  font: 500 11px var(--mono);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.trap-dot { width: 7px; height: 7px; background: var(--danger); border-radius: 50%; box-shadow: 0 0 8px var(--danger); }
+.trap-from { margin: 14px 0 6px; color: var(--dim); font-size: 11px; }
+.trap-text { margin: 0; color: var(--text); font: 400 13px/1.7 var(--mono); white-space: pre-wrap; }
+.trap-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+.trap-ok { min-width: 88px; height: 34px; font: 500 12px var(--mono); }
 
 /* ---------- Кнопка скана ---------- */
 .map-scan {

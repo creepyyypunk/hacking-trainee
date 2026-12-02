@@ -5,7 +5,7 @@ import { emit } from '../bus.js';
 import { isFloating } from '../cards.js';
 import { after, animate, wait } from '../clock.js';
 import {
-  CHIMERA_MASK_LOG, CHIMERA_PACK_LOG, CHIMERA_PARTS, isEmpty, isInstalled, isRight, MASKS, TARGET_FIELDS,
+  CHIMERA_MASK_LOG, CHIMERA_PACK_LOG, CHIMERA_PARTS, isEmpty, isHoneypot, isInstalled, isRight, MASKS, TARGET_FIELDS,
 } from '../data/builder.js';
 import { decryptText } from '../effects.js';
 import { play } from '../sound.js';
@@ -88,6 +88,7 @@ export function renderChimera(mainEl) {
   form.querySelectorAll('input.input').forEach((el) => {
     el.value = build[el.closest('.field').dataset.field] ?? '';
   });
+  markHoneypot(form);
   if (state.chimera === 'done') {
     run.done(doneText());
     form.querySelectorAll('.part').forEach((el) => el.classList.add('is-built'));
@@ -110,6 +111,20 @@ function onInput({ target }) {
   if (field === 'parts') togglePart(target.value, target.checked);
   else state.build[field] = field === 'port' ? Number(target.value) : target.value;
   if (field === 'mask') checkMask();
+}
+
+// Ханипот уже сработал: приманка в списке уязвимостей помечена и недоступна
+function markHoneypot(form) {
+  if (!state.honeypot) return;
+  const select = form.querySelector('#chimera-vuln');
+  const option = [...select.options].find((item) => isHoneypot(item.value));
+  if (!option) return;
+  option.disabled = true;
+  option.textContent = `${option.value}  ${TEXT.target.vuln.burnedMark}`;
+  if (isHoneypot(state.build.vuln)) {
+    state.build.vuln = '';
+    select.value = '';
+  }
 }
 
 // На одно и то же название второй раз не отзывается
@@ -208,7 +223,8 @@ function switchOn(el) {
 function getTargetHints() {
   return Object.fromEntries(TARGET_FIELDS.map(({ id }) => {
     const value = state.build[id];
-    const { empty = TEXT.targetEmpty, wrong = TEXT.targetWrong } = TEXT.target[id];
+    const { empty = TEXT.targetEmpty, wrong = TEXT.targetWrong, burned } = TEXT.target[id];
+    if (id === 'vuln' && state.honeypot && isHoneypot(value)) return [id, burned]; // спаленную не взять
     return [id, hint(isEmpty(value), isRight(id, value), empty, wrong)];
   }));
 }
@@ -232,9 +248,9 @@ function submit() {
     else if (state.build.mask) checkMask();
     return;
   }
-  // Имя и маскировка нужны дальше по сюжету, поэтому переживают перезагрузку.
-  // Сборку запустит следующий шаг сценария
-  saveState({ chimera: { name: cleanName(), mask: state.build.mask } });
+  // Имя, маскировка и уязвимость нужны дальше по сюжету (уязвимость — не ханипот ли), поэтому переживают
+  // перезагрузку. Сборку запустит следующий шаг сценария
+  saveState({ chimera: { name: cleanName(), mask: state.build.mask, vuln: state.build.vuln } });
   emit('builder:chimera:hit');
 }
 

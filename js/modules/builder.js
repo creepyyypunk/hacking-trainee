@@ -5,6 +5,7 @@
 import { emit, on } from '../bus.js';
 import { SECTIONS } from '../data/builder.js';
 import { freezeTabs, registerTab } from '../desktop.js';
+import { saveState } from '../store.js';
 import { builderTexts } from '../story.js';
 import {
   addText, getView, isBusy, resetCore, setView, state,
@@ -22,7 +23,8 @@ export function initBuilder() {
 // Для отладчика
 export const getStatus = () => {
   const tried = state.bruteTried.length ? ` (${state.bruteTried.join(', ')})` : '';
-  return `${state.section ?? '—'} · химера ${state.chimera} · брутфорс ${state.brute}${tried}`;
+  const trap = state.honeypot ? ' · ханипот' : '';
+  return `${state.section ?? '—'} · химера ${state.chimera}${trap} · брутфорс ${state.brute}${tried}`;
 };
 
 // Окно закрывает desktop.reset
@@ -37,6 +39,7 @@ export function applyState({ builder }) {
   if (!Object.keys(builder).length) return;
   const before = JSON.stringify(state);
   Object.assign(state, structuredClone(builder));
+  if (state.honeypot) saveState({ honeypotTriggered: true }); // прыжок на шаг после ловушки — флаг как при проходе
   // Ничего не изменилось — не перерисовываем: на месте останутся ход сборки и прокрутка
   if (JSON.stringify(state) !== before) getView()?.render();
 }

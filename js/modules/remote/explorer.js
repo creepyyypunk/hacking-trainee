@@ -11,6 +11,7 @@ import { remoteTexts } from '../../story.js';
 import { fillText } from '../../text.js';
 import { canSend, hasFile, sendToDecrypt } from '../decrypt.js';
 import { openApp, render as renderWin, state } from './core.js';
+import { docWin } from './notepad.js';
 import { icon } from './icons.js';
 
 const TEXT = remoteTexts.explorer;
@@ -216,9 +217,8 @@ function openItem(item) {
       state.photo = item.id;
       openApp('viewer');
       break;
-    case 'doc':
-      state.note = `doc:${item.id}`;
-      openApp('notepad');
+    case 'doc': // каждый .txt — в своём окне Блокнота, без списка заметок
+      openApp(docWin(item.id), { silent: true });
       break;
     default:
       play('key');

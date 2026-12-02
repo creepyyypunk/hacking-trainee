@@ -22,7 +22,7 @@ import {
 } from './core.js';
 import { explorerApp, getScanView, resetExplorer } from './explorer.js';
 import { icon } from './icons.js';
-import { notepadApp } from './notepad.js';
+import { docApp, docName, notepadApp } from './notepad.js';
 import { createSparkles } from './sparkles.js';
 import { playRestore, resetTelegram, telegramApp } from './telegram.js';
 
@@ -31,7 +31,9 @@ const PINNED = ['explorer', 'notepad', 'telegram'];
 
 // Обои; поверх них — блёстки (sparkles.js)
 const WALLPAPER = 'assets/remote/wallpaper.png';
-const APP_ICONS = { explorer: 'explorer', notepad: 'notepad', telegram: 'telegram', viewer: 'image', locked: 'lock' };
+const APP_ICONS = {
+  explorer: 'explorer', notepad: 'notepad', telegram: 'telegram', viewer: 'image', locked: 'lock', doc: 'notepad',
+};
 
 // Поля, которые переносят игрока: применяются, только если сюжет и правда их поменял.
 // Игрок сам свернул стол или ушёл в другую папку — следующий шаг его обратно не дёргает
@@ -46,6 +48,7 @@ let connecting = false; // идёт переподключение
 export function initRemote() {
   registerApp('explorer', explorerApp);
   registerApp('notepad', notepadApp);
+  registerApp('doc', docApp);
   registerApp('viewer', viewerApp);
   registerApp('locked', lockedApp);
   registerApp('telegram', telegramApp);
@@ -266,14 +269,16 @@ function createAppButton(id) {
   const button = document.createElement('button');
   const off = id === 'telegram' && !state.telegram;
   button.type = 'button';
-  button.id = `rd-app-${id}`;
+  button.id = `rd-app-${id.replace(':', '-')}`; // doc:todo → rd-app-doc-todo: без «:» в селекторах
   button.className = 'rd-app';
   button.classList.toggle('is-off', off);
   button.classList.toggle('is-open', isWinOpen(id));
   button.classList.toggle('is-active', isFocused(id));
-  button.title = TEXT.apps[id];
-  button.setAttribute('aria-label', TEXT.apps[id]);
-  button.innerHTML = icon(APP_ICONS[id]);
+  const [kind, what] = id.split(':');
+  const label = kind === 'doc' ? docName(what) : TEXT.apps[id];
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.innerHTML = icon(APP_ICONS[kind]);
   button.addEventListener('click', () => onAppClick(id));
   return button;
 }
