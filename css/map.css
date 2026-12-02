@@ -225,6 +225,8 @@
   scrollbar-color: var(--line) transparent;
   scrollbar-width: thin;
 }
+/* Две кнопки: «Взломать» и «Разведать» */
+.card[data-card="node:station"]:has([data-action="recon"]) .node-config { max-height: max(150px, 100vh - 310px); }
 .node-config dd { white-space: pre-line; }
 .node-config dd.is-denied { color: var(--danger); }
 .node-config dd.is-ok { color: var(--accent); }

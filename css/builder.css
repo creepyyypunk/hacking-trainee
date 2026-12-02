@@ -1,4 +1,4 @@
-/* Мультитул: список разделов, Разведчик, Химера */
+/* Конструктор: список разделов, общие поля форм, Химера */
 
 .window-body.is-builder { display: flex; align-items: flex-start; gap: 24px; padding: 0 18px 0 0; overflow: hidden; }
 .window-body.is-builder > .card { flex: none; margin-top: 18px; }
@@ -66,7 +66,6 @@
 }
 
 /* ---------- Формы ---------- */
-.scout { flex: none; width: 360px; max-width: 55%; }
 .build fieldset { min-width: 0; margin: 0; padding: 0; border: 0; transition: opacity calc(.2s * var(--time)); }
 .build fieldset:disabled { opacity: .55; }
 .build .field-label { margin-bottom: 6px; font-size: 13px; }
@@ -110,29 +109,40 @@
 
 /* ---------- Химера ---------- */
 .chimera { display: flex; flex: 1; align-self: flex-start; align-items: flex-start; gap: 24px; min-width: 0; padding-right: 10px; }
-.chimera fieldset {
-  display: grid;
-  flex: 1;
-  grid-template-columns: minmax(190px, 1fr) minmax(266px, 1.1fr);
-  gap: 0 26px;
-}
+.chimera fieldset { flex: 1; max-width: 760px; }
 .chimera-sub {
-  grid-column: 1 / -1;
   margin-bottom: 14px;
   color: var(--accent);
   font: 400 12px/1.5 var(--mono);
 }
-.chimera-mask { grid-column: 1 / -1; }
-.chimera .field-error { min-height: 18px; line-height: 18px; }
+.chimera .field-error { min-height: 18px; color: var(--danger); line-height: 18px; }
+.chimera .input[aria-invalid="true"] { border-color: var(--danger); }
+
+/* Цель. Колонок 12: длинному — больше места */
+.chimera-target { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 0 12px; margin-bottom: 4px; }
+.chimera-target > * { grid-column: span 6; }
+.chimera-target > .chimera-label { grid-column: 1 / -1; }
+.chimera-target > [data-field="os"] { grid-column: span 8; }
+.chimera-target > :is([data-field="arch"], [data-field="user"]) { grid-column: span 4; }
+.chimera-target > [data-field="port"] { grid-column: span 3; }
+.chimera-target > [data-field="antivirus"] { grid-column: span 5; }
+.chimera-target > [data-field="vuln"] { grid-column: 1 / -1; }
+.chimera-label { margin: 2px 0 8px; font-size: 13px; font-weight: 500; }
+.chimera-target .field-label { margin-bottom: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.chimera-target .input { height: 36px; padding-left: 12px; font-size: 12px; }
+.chimera-target select.input { padding-right: 30px; background-position: right 11px center; text-overflow: ellipsis; }
+.chimera select:has(option[value=""]:checked) { color: var(--dim); }
+.chimera select option { color: var(--text); }
 .chimera .ports { gap: 6px; }
 .chimera .port { height: 36px; }
+.chimera-mask { margin-bottom: 4px; }
 .chimera-mask .ports { grid-template-columns: repeat(4, 1fr); }
 .chimera-mask .port-number { font-size: 12px; }
 .field-note { margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.45; }
 
 /* Функции */
-.parts-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .parts-all {
+  margin-bottom: 6px;
   padding: 2px 10px;
   background: none;
   border: 1px solid rgb(124 224 195 / .4);
@@ -162,6 +172,8 @@
   transition: color calc(.15s * var(--time));
 }
 .part:hover, .part:has(:checked) { color: var(--text-2); }
+.part.is-off { color: var(--dim); cursor: not-allowed; }
+.part.is-off .part-box { background: none; border-color: var(--border); }
 .part input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
 .part-box {
   display: grid;
@@ -210,12 +222,13 @@
 .chimera.is-assembling .part.is-built .part-box { background: var(--accent); border-color: var(--accent); }
 .chimera.is-assembling .part.is-built .part-box svg { opacity: 1; }
 
-/* Ход сборки и кнопка: не уезжают при прокрутке формы */
+/* Ход сборки: не уезжает при прокрутке формы */
 .chimera-side { position: sticky; top: 0; flex: none; width: clamp(230px, 28cqw, 360px); }
-.chimera-side .run { max-width: none; height: 300px; margin: 0 0 14px; }
+.chimera-side .run { max-width: none; height: 300px; margin: 0; }
 
-/* Узкое окно: функции под полями цели */
-@container (max-width: 750px) {
-  .chimera fieldset { grid-template-columns: minmax(0, 1fr); }
+/* Узкое окно: поля цели по два в ряд */
+@container (max-width: 700px) {
+  .chimera-target > .field { grid-column: span 6; }
+  .chimera-target > :is([data-field="os"], [data-field="antivirus"], [data-field="vuln"]) { grid-column: 1 / -1; }
   .chimera-mask .ports { grid-template-columns: repeat(2, 1fr); }
 }

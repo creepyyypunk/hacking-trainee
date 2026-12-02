@@ -1,0 +1,20 @@
+/* Окно «Разведчик» (js/modules/scout.js): карточка в слое откреплённых, поля — из builder.css */
+
+.scout-window { width: 380px; animation: map-appear calc(.18s * var(--time)) ease-out; }
+.scout-body {
+  max-height: calc(100vh - 70px);
+  padding: 2px 14px 14px;
+  overflow-y: auto;
+  scrollbar-color: var(--line) transparent;
+  scrollbar-width: thin;
+}
+.scout-window .icon-btn:disabled { visibility: hidden; }
+
+.scout .input { height: 38px; padding-inline: 12px; }
+.scout .port { height: 40px; }
+.scout .btn { height: 38px; }
+.scout .field-error { min-height: 18px; margin-bottom: 4px; line-height: 18px; }
+
+.scout-window .run { max-width: none; height: 148px; margin: 12px 0 0; padding: 12px 14px; }
+.scout-window .run-stages { margin: 6px 0 8px; }
+.scout-window .run-log { margin-top: 8px; }

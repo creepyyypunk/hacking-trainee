@@ -2,7 +2,9 @@
 // Что доступно по сюжету, решает сценарий — через applyState (state.map в setup шага story.js).
 
 import { emit, on } from '../bus.js';
-import { clampCards, createLooseCard, flashCard, refreshCards, registerCards } from '../cards.js';
+import {
+  clampCards, createLooseCard, flashCard, isFloating, refreshCards, registerCards,
+} from '../cards.js';
 import { animate, wait } from '../clock.js';
 import { PLAYER_IP } from '../config.js';
 import { EXPLOIT_LOG } from '../data/builder.js';
@@ -34,7 +36,7 @@ const DEFAULTS = {
   scans: {},       // слой → off | ready | running | done; нет — off
   denied: false,   // скрытый узел уже показал «ДОСТУП ЗАПРЕЩЁН»
   cracked: false,  // щит со скрытого узла снят
-  station: 'blocked', // доксер-станция: blocked | recon | scouted | revealed | open
+  station: 'blocked', // доксер-станция: blocked | scouted | revealed | open
   exploit: false, // открыто окно «Выбери эксплойт»
   build: null,    // сборка игрока в списке эксплойтов: { name, mask }
   attack: 'off',  // взлом станции: off | picked (эксплойт выбран) | sending
@@ -190,15 +192,15 @@ function fillNodeCard(body, node) {
   body.append(wrap);
 
   if (node.open && state.station === 'open') {
-    addAction(body, mapTexts.enter, (button) => act(`map:enter:${node.id}`, button), 'is-go');
+    addAction(body, 'enter', mapTexts.enter, (button) => act(`map:enter:${node.id}`, button), 'is-go');
   } else if (node.type === 'endpoint') {
-    addAction(body, mapTexts.hack, () => hack(node.id));
+    addAction(body, 'hack', mapTexts.hack, () => hack(node.id));
   }
-  if (node.open && state.station === 'recon') {
-    addAction(body, mapTexts.recon, () => emit(`map:recon:${node.id}`), 'is-go');
+  if (node.open && !isScouted()) {
+    addAction(body, 'recon', mapTexts.recon, () => emit(`map:recon:${node.id}`));
   }
   if (canGo(node)) {
-    addAction(body, mapTexts.go, (button) => go(node, button), 'is-go is-travel').disabled = busy;
+    addAction(body, 'go', mapTexts.go, (button) => go(node, button), 'is-go is-travel').disabled = busy;
   }
 }
 
@@ -211,10 +213,12 @@ function addText(parent, tag, className, text) {
 }
 
 function hack(id) {
-  // Карточка может быть откреплена, а карта закрыта. Есть чем взламывать — открываем карту сами,
-  // иначе это сделает сценарий, если он этого ждёт
-  if (id === STATION && state.build) openTab('map');
-  if (id === STATION && view) setExploit(true);
+  // Есть чем взламывать — открываем окно (карточка может быть откреплена, а карта закрыта).
+  // Пустое окно покажет сценарий, если ему это нужно
+  if (id === STATION && state.build) {
+    openTab('map');
+    setExploit(true);
+  }
   emit(`map:hack:${id}`);
 }
 
@@ -299,10 +303,12 @@ function keepVisible(dd) {
   list.scrollTop = Math.max(0, dd.offsetTop + dd.offsetHeight - list.clientHeight);
 }
 
-function addAction(body, text, onClick, className = '') {
+// action — чтобы Сэнди могла встать к кнопке
+function addAction(body, action, text, onClick, className = '') {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = `node-action ${className}`;
+  button.dataset.action = action;
   button.textContent = text;
   button.addEventListener('click', () => onClick(button));
   body.append(button);
@@ -531,6 +537,7 @@ function mountMap({ body, titleEl, infoEl }) {
     const node = getNode(id);
     selected.set(state.layer, id);
     refresh();
+    flashCard(cardId(id)); // откреплена и плавает где-то — вот она
     emit(`map:open:${id}`);
     if (isLocked(node)) deny(node);
   }
@@ -553,7 +560,7 @@ function mountMap({ body, titleEl, infoEl }) {
 
   function openCard(node) {
     closeCard();
-    if (flashCard(cardId(node.id))) return; // уже откреплена и плавает где-то
+    if (isFloating(cardId(node.id))) return;
     const el = createLooseCard(cardId(node.id), {
       onPin: closeCard,
       onClose: deselect,
@@ -620,7 +627,7 @@ function mountMap({ body, titleEl, infoEl }) {
 
 // ---------- Сцены ----------
 
-// На время сцены окно карты нельзя закрыть или сменить, а со слоя — уйти
+// На время сцены (и отправки Разведчика) окно карты нельзя закрыть или сменить, а со слоя — уйти
 async function scene(run) {
   if (!view) return;
   setBusy(true);
@@ -631,7 +638,7 @@ async function scene(run) {
   }
 }
 
-function setBusy(next) {
+export function setBusy(next) {
   busy = next;
   freezeTabs(next);
   document.querySelectorAll('.node-action.is-travel').forEach((button) => { button.disabled = next; });

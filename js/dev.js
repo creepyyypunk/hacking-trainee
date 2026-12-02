@@ -8,6 +8,7 @@ import { clampToScreen, makeDraggable } from './drag.js';
 import { getCurrent, goTo, skip } from './engine.js';
 import { getStatus as getBuilderStatus } from './modules/builder.js';
 import { getLayer, getProgress, getStation } from './modules/map.js';
+import { getStatus as getScoutStatus } from './modules/scout.js';
 import {
   beginScript, comment, compute, EMOTIONS, endScript, getMode, sayScript, setEmotion,
 } from './sandy.js';
@@ -90,7 +91,8 @@ function build() {
         <dt>слой карты</dt><dd data-part="layer"></dd>
         <dt>карта</dt><dd data-part="progress"></dd>
         <dt>станция</dt><dd data-part="station"></dd>
-        <dt>мультитул</dt><dd data-part="builder"></dd>
+        <dt>разведчик</dt><dd data-part="scout"></dd>
+        <dt>конструктор</dt><dd data-part="builder"></dd>
         <dt>Сэнди</dt><dd data-part="sandy"></dd>
         <dt>живёт</dt><dd data-part="stats" title="таймеры / циклы / анимации / подписки"></dd>
       </dl>
@@ -238,6 +240,7 @@ function refresh() {
   setText(parts.layer, document.querySelector('.map') ? `${layer} · ${mapTexts.layers[layer]}` : `${layer} (окно закрыто)`);
   setText(parts.progress, getProgress());
   setText(parts.station, getStation());
+  setText(parts.scout, getScoutStatus());
   setText(parts.builder, getBuilderStatus());
   setText(parts.sandy, MODES[mode]);
   setText(parts.stats, `${timers} / ${loops} / ${animations} / ${countListeners()}`);

@@ -1,31 +1,25 @@
-// Раздел «Мультитул»: окно и список разделов. Всё бутафория: «отправка» — анимация и готовые строки.
+// Раздел «Конструктор»: окно и список разделов. Всё бутафория: «сборка» — анимация и готовые строки.
 // Что доступно по сюжету, решает сценарий — через applyState (state.builder в setup шага story.js).
-// Сами разделы — scout.js и chimera.js, общее — builder-core.js.
+// Химера — chimera.js, общее с Разведчиком — builder-core.js.
 
 import { emit, on } from '../bus.js';
 import { SECTIONS } from '../data/builder.js';
-import { registerTab } from '../desktop.js';
+import { freezeTabs, registerTab } from '../desktop.js';
 import { builderTexts } from '../story.js';
 import {
   addText, getView, isBusy, resetCore, setView, state,
 } from './builder-core.js';
 import { playChimera, renderChimera, resetChimera } from './chimera.js';
-import { playScout, renderScout } from './scout.js';
 
 export function initBuilder() {
   registerTab('builder', mountBuilder);
-  on('builder:play:scout', playScout);
   on('builder:play:chimera', playChimera);
 }
 
 // ---------- Состояние ----------
 
 // Для отладчика
-export const getStatus = () => [
-  state.section ?? '—',
-  `разведчик ${state.scout}, ошибок ${state.tried.length}`,
-  `химера ${state.chimera}`,
-].join(' · ');
+export const getStatus = () => `${state.section ?? '—'} · химера ${state.chimera}`;
 
 // Окно закрывает desktop.reset
 export function reset() {
@@ -38,7 +32,7 @@ export function applyState({ builder }) {
   if (!Object.keys(builder).length) return;
   const before = JSON.stringify(state);
   Object.assign(state, structuredClone(builder));
-  // Ничего не изменилось — не перерисовываем: на месте останутся лог и прокрутка
+  // Ничего не изменилось — не перерисовываем: на месте останутся ход сборки и прокрутка
   if (JSON.stringify(state) !== before) getView()?.render();
 }
 
@@ -56,7 +50,7 @@ function mountBuilder({ body }) {
   const listEl = root.querySelector('.builder-list');
   const mainEl = root.querySelector('.builder-main');
   for (const section of SECTIONS) listEl.append(createItem(section));
-  const view = { mainEl, render, refresh, run: null };
+  const view = { mainEl, render, refresh, freeze: freezeTabs, run: null };
 
   function render() {
     listEl.querySelectorAll('.builder-item').forEach((el) => {
@@ -65,8 +59,7 @@ function mountBuilder({ body }) {
     mainEl.replaceChildren();
     mainEl.scrollTop = 0;
     view.run = null;
-    if (state.section === 'scout') view.run = renderScout(mainEl);
-    else if (state.section === 'chimera' && state.chimera !== 'locked') view.run = renderChimera(mainEl);
+    if (state.section === 'chimera' && state.chimera !== 'locked') view.run = renderChimera(mainEl);
     else addText(mainEl, 'p', 'window-stub', state.section ? builderTexts.stub : builderTexts.empty);
     refresh();
   }
@@ -76,11 +69,10 @@ function mountBuilder({ body }) {
     listEl.inert = isBusy();
     const form = mainEl.querySelector('form');
     if (!form) return;
-    const status = state[state.section]; // разделы с формой называются как их поля в state
     form.querySelectorAll('fieldset, [type="submit"]').forEach((el) => {
-      el.disabled = isBusy() || status !== 'ready';
+      el.disabled = isBusy() || state.chimera !== 'ready';
     });
-    form.classList.toggle('is-assembling', status === 'building');
+    form.classList.toggle('is-assembling', state.chimera === 'building');
   }
 
   setView(view);

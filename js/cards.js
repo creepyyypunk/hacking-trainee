@@ -72,13 +72,14 @@ export function createLooseCard(id, { onPin, onClose }) {
   return el;
 }
 
-// Если карточка уже плавает — подсветить её. Возвращает true, если нашлась
+export const isFloating = (id) => floating.has(id);
+
+// Если карточка уже плавает — подсветить её
 export function flashCard(id) {
   const card = floating.get(id);
-  if (!card) return false;
+  if (!card) return;
   raise(card.el);
   animate(card.el, { borderColor: ['#7CE0C3', '#2E3135'] }, { duration: 900 });
-  return true;
 }
 
 // Перерисовать содержимое карточек (что-то изменилось по сюжету)
@@ -174,10 +175,10 @@ function addFloating(id, pos) {
   });
 }
 
-// Поверх остальных карточек. Именно z-index: перестановка в DOM обрывает захват курсора
+// Поверх остальных карточек (и окна «Разведчик» — оно в том же слое). Именно z-index: перестановка в DOM обрывает захват курсора
 let topZ = 0;
 
-function raise(el) {
+export function raise(el) {
   topZ += 1;
   el.style.zIndex = topZ;
 }

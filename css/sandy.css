@@ -124,7 +124,7 @@
   position: absolute;
   width: max-content; /* max-width ставит sandy.js */
   pointer-events: none;
-  /* Плотная: текст читается и поверх полей мультитула */
+  /* Плотная: текст читается и поверх полей конструктора */
   text-shadow: 0 1px 2px #000, 0 0 4px rgb(0 0 0 / .95), 0 0 7px rgb(0 0 0 / .95), 0 0 12px rgb(0 0 0 / .9);
 }
 .sandy-name {

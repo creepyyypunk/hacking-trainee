@@ -9,6 +9,7 @@ import * as effects from './effects.js';
 import * as intro from './intro.js';
 import * as builder from './modules/builder.js';
 import * as map from './modules/map.js';
+import * as scout from './modules/scout.js';
 import * as sandy from './sandy.js';
 import * as screens from './screens.js';
 import { loadState, saveState } from './store.js';
@@ -21,7 +22,7 @@ const SKIP_LIMIT = 500; // страховка: «Пропустить» не к�
 // У модуля есть reset() — исходное состояние — и applyState(state), если ему есть что применять.
 // Порядок важен: окно раздела (desktop) открывается, когда состояние карты уже готово.
 // Новый раздел (дешифратор и т.д.) — добавить сюда перед desktop.
-const MODULES = [effects, sandy, screens, intro, cards, map, builder, desktop];
+const MODULES = [effects, sandy, screens, intro, cards, map, scout, builder, desktop];
 
 let current = null; // текущий шаг
 let running = false;
@@ -88,7 +89,6 @@ function stop() {
   running = false;
   current = null;
   offAwaited?.();
-  offAwaited = null;
   stopAll();
 }
 
@@ -124,13 +124,17 @@ async function play(first) {
   });
 
   running = true;
-  for (let step = first; step; step = nextOf(step)) {
-    await runStep(step, live);
+  let step = first;
+  while (step) {
+    const jumpTo = await runStep(step, live);
+    step = jumpTo ? story.find((item) => item.id === jumpTo) : nextOf(step);
   }
   current = null;
 }
 
+// Возвращает id шага, на который увёл shortcut
 async function runStep(step, live) {
+  const shortcuts = step.shortcuts ?? {};
   current = step;
   spot = step;
   sandy.endCompute();
@@ -138,7 +142,8 @@ async function runStep(step, live) {
   if (!step.aside) saveState({ step: step.id, stepDone: false });
   emit(`step:start:${step.id}`);
   // Подписываемся заранее: событие может случиться, пока идут реплики
-  const awaited = step.waitFor ? awaitEvent(step.waitFor) : null;
+  const awaited = awaitEvents([step.waitFor, ...Object.keys(shortcuts)].filter(Boolean));
+  let ended = null; // каким событием кончился шаг
   const state = buildState(step);
   for (const module of MODULES) module.applyState?.(state);
   if (state.sandy) await live(sandy.showSandy());
@@ -146,16 +151,18 @@ async function runStep(step, live) {
 
   if (step.mode === 'script') {
     await runScript(step, live);
-    await live(awaited);
+    if (step.waitFor) await live(awaited);
   } else {
-    // Реплики ничего не ждут: шаг кончается по событию, а без него — когда всё сказано
+    // Реплики ничего не ждут: шаг кончается по событию, а без waitFor — когда всё сказано
     const talk = runTalk(step, live);
-    await live(awaited ?? talk);
+    ended = await live(step.waitFor ? awaited : Promise.race([talk, awaited]));
   }
+  offAwaited?.();
 
   step.onDone?.(api);
   if (!step.aside) saveState({ stepDone: true });
   emit(`step:done:${step.id}`);
+  return shortcuts[ended];
 }
 
 // Блокирующий режим: только экскурсия и вербовка этапа 2
@@ -193,20 +200,24 @@ async function runTalk(step, live) {
 // Каким всё должно быть к началу шага. Модули получают это через applyState;
 // чего в состоянии нет, то не трогают (при прыжке перед этим был reset).
 function buildState(step) {
-  const state = { tabs: {}, map: {}, builder: {} };
+  const state = { tabs: {}, map: {}, scout: {}, builder: {} };
   // «welcome back» показывают поверх того места, куда потом вернутся
   if (step.aside) resumeStep().setup(state);
   step.setup(state);
   return state;
 }
 
-function awaitEvent(name) {
+// Завершается именем первого из событий; имён нет — никогда
+function awaitEvents(names) {
   return new Promise((resolve) => {
-    offAwaited = on(name, (data) => {
+    const offs = names.map((name) => on(name, () => {
       offAwaited?.();
+      resolve(name);
+    }));
+    offAwaited = () => {
+      offs.forEach((off) => off());
       offAwaited = null;
-      resolve(data);
-    });
+    };
   });
 }
 

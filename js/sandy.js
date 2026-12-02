@@ -198,7 +198,7 @@ export async function sayScript({ choice, hint, spotlight, ...raw }) {
   if (line.anchor) {
     placement = line;
     const place = findPlace(line);
-    if (place) await moveTo(place);
+    if (place) await moveTo(place, line);
   }
 
   await typeLine(id);
@@ -563,7 +563,7 @@ async function goTo(spot, { orHome = false } = {}) {
   }
   if (!place) return;
   placement = spot;
-  await moveTo(place);
+  await moveTo(place, spot);
 }
 
 function goHomeSmoothly() {
@@ -577,7 +577,8 @@ export async function stand(spot, options) {
   await (spot?.anchor ? goTo(spot, options) : goHomeSmoothly());
 }
 
-async function moveTo(next) {
+// teleport — телепортом, даже если близко
+async function moveTo(next, { teleport = false } = {}) {
   const id = ++moveId;
   const from = getComputedStyle(root).transform;
   moving?.cancel();
@@ -588,7 +589,7 @@ async function moveTo(next) {
     return;
   }
 
-  if (distance >= NEAR_PX) {
+  if (teleport || distance >= NEAR_PX) {
     await glitchOut();
     if (id !== moveId) return;
     setPos(next);

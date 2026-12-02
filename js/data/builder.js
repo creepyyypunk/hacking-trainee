@@ -1,21 +1,56 @@
-// Мультитул: разделы, данные Разведчика и Химеры. Всё выдумано, подписи — builderTexts в story.js.
+// Разделы конструктора, данные Разведчика и Химеры. Всё выдумано, подписи — builderTexts в story.js.
 
 import { getNode } from './nodes.js';
 
 export const SECTIONS = [
-  { id: 'scout', title: 'Разведчик' },
-  { id: 'chimera', title: 'Химера' },
   { id: 'rootkit', title: 'Руткит' },
   { id: 'rat', title: 'RAT' },
   { id: 'trojan', title: 'Троян' },
+  { id: 'chimera', title: 'Химера' },
   { id: 'stealer', title: 'Стиллер', soon: true }, // неактивен
 ];
 
-export const TARGET_OS = ['Windows 7', 'Windows 10', 'Windows 11', 'Linux', 'macOS', 'Android'];
+// ---------- Цель ----------
+
+// Всё, что можно, — из конфига доксер-станции: поменяется там, поменяется и тут
+const station = getNode('station').config;
+const VULNS = station.vulns.split('\n').map((line) => line.replace(/^—\s*/, ''));
+
+// Что верно. Порта, который сработает, в конфиге не видно — его находит разведчик
+export const TARGET = {
+  hostname: station.hostname,
+  ip: station.ip,
+  os: station.os.replace(/\s*\(.*/, ''),         // «Windows 11 Pro 23H2 (обновлялась…)»
+  arch: station.arch,
+  user: station.user.replace(/\s*\(.*/, ''),     // «sensei (администратор)»
+  port: 2211,
+  antivirus: station.antivirus.replace(/:.*/, ''), // «Защитник Windows: спит»
+  vuln: VULNS[0],                                 // подходит любая
+};
+
 export const TARGET_PORTS = [22, 80, 443, 445, 3389, 2211];
 
-// Что верно. IP — как у доксер-станции в nodes.js
-export const TARGET = { os: 'Windows 11', ip: '192.168.1.42', port: 2211 };
+// Поля цели в Химере. Есть options — список, нет — ввод
+export const TARGET_FIELDS = [
+  { id: 'hostname' },
+  { id: 'ip' },
+  { id: 'os', options: ['Windows 10', 'Windows 11 Home', TARGET.os, 'Ubuntu 22.04', 'macOS'] },
+  { id: 'arch', options: ['x86', TARGET.arch, 'ARM64'] },
+  { id: 'user' },
+  { id: 'port', options: TARGET_PORTS },
+  { id: 'antivirus', options: ['Kaspersky', 'ESET', TARGET.antivirus, 'Avast', 'нет'] },
+  { id: 'vuln', options: VULNS },
+];
+
+// Регистр, лишние пробелы и запятые вместо точек — не ошибка
+const clean = (value) => String(value ?? '').replace(/\s/g, '').replaceAll(',', '.').toLowerCase();
+
+export const isEmpty = (value) => !clean(value);
+
+export function isRight(id, value) {
+  if (id === 'vuln') return VULNS.includes(value);
+  return clean(value) === clean(TARGET[id]) || (id === 'user' && clean(value) === clean(station.user));
+}
 
 // ---------- Разведчик ----------
 
@@ -42,7 +77,6 @@ export const CHIMERA_PARTS = [
   { id: 'files', title: 'доступ к файлам', log: 'ключи от всех папок … ok' },
   { id: 'keyboard', title: 'перехват клавиатуры', log: 'подслушиваем клавиши … ok' },
   { id: 'camera', title: 'доступ к камере и микрофону', log: 'улыбочку … ok' },
-  { id: 'telegram', title: 'перехват сессии Telegram', log: 'Telegram … на крючке' },
 ];
 
 // Что в логе на маскировке и упаковке. {name} и {mask} подставляются
@@ -54,7 +88,7 @@ export const MASKS = [
 ];
 
 // Верная маскировка — игра, которая есть в конфиге станции
-export const isInstalled = (game) => getNode('station').config.apps.split(', ').includes(game);
+export const isInstalled = (game) => station.apps.split(', ').includes(game);
 
 // Если прыгнули на шаг после сборки, а своей сборки ещё нет
 export const CHIMERA_SAMPLE = { name: 'Химера', mask: 'Sims 4' };
