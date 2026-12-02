@@ -8,7 +8,9 @@ import * as desktop from './desktop.js';
 import * as effects from './effects.js';
 import * as intro from './intro.js';
 import * as builder from './modules/builder.js';
+import * as decrypt from './modules/decrypt.js';
 import * as map from './modules/map.js';
+import * as remote from './modules/remote/desk.js';
 import * as scout from './modules/scout.js';
 import * as sandy from './sandy.js';
 import * as screens from './screens.js';
@@ -21,8 +23,9 @@ const SKIP_LIMIT = 500; // страховка: «Пропустить» не к�
 
 // У модуля есть reset() — исходное состояние — и applyState(state), если ему есть что применять.
 // Порядок важен: окно раздела (desktop) открывается, когда состояние карты уже готово.
-// Новый раздел (дешифратор и т.д.) — добавить сюда перед desktop.
-const MODULES = [effects, sandy, screens, intro, cards, map, scout, builder, desktop];
+// Новый раздел — добавить сюда перед desktop. Стол (remote) — тоже до desktop: развернувшись, он закрывает
+// вкладку, а вкладка из setup, открываясь, сворачивает стол.
+const MODULES = [effects, sandy, screens, intro, cards, map, scout, builder, decrypt, remote, desktop];
 
 let current = null; // текущий шаг
 let running = false;
@@ -200,7 +203,9 @@ async function runTalk(step, live) {
 // Каким всё должно быть к началу шага. Модули получают это через applyState;
 // чего в состоянии нет, то не трогают (при прыжке перед этим был reset).
 function buildState(step) {
-  const state = { tabs: {}, map: {}, scout: {}, builder: {} };
+  const state = {
+    tabs: {}, map: {}, scout: {}, builder: {}, remote: {}, decrypt: {},
+  };
   // «welcome back» показывают поверх того места, куда потом вернутся
   if (step.aside) resumeStep().setup(state);
   step.setup(state);
@@ -264,12 +269,26 @@ on('*', (name) => {
 // Карта открыта, но не на том слое, где идёт шаг
 const isAstray = ({ layer }) => Boolean(layer) && map.isOpen() && map.getLayer() !== layer;
 
+// ---------- Удалённый стол ----------
+
+// Стол свернули, развернули или к нему вернулись — Сэнди снова у своей цели, а если её не видно — дома.
+// Отключились — нет: туда её уводит реакция remote:disconnect (к карте, откуда возвращаться)
+const REMOTE_VIEWS = ['remote:minimize', 'remote:restore', 'remote:reconnect'];
+on('*', (name) => {
+  if (!running || !REMOTE_VIEWS.includes(name)) return;
+  if (current?.mode === 'free' && name !== current.waitFor) sandy.stand(spot, { orHome: true });
+});
+
+// Шаг идёт на столе сеснея (remote: true), а стола не видно
+const isAway = ({ remote: onRemote }) => Boolean(onRemote) && remote.isAway();
+
 // ---------- Клик по аватару ----------
 
 // Особое действие шага или напоминание, что делать
 on('sandy:click', () => {
   if (!running || !current) return;
   if (isAstray(current)) emit(`map:astray:${current.layer}`, { layer: mapTexts.layers[current.layer] });
+  else if (isAway(current)) emit(`remote:astray:${remote.isOff() ? 'off' : 'mini'}`);
   else if (current.onAvatarClick) current.onAvatarClick(api);
   else if (current.objective) sandy.comment(current.objective);
 });

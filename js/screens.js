@@ -1,8 +1,8 @@
-// Экраны: вход, главный и подключение к удалённому рабочему столу.
+// Экраны: вход и главный. Удалённый стол (глава 2) — не экран, а окно в рабочей области (modules/remote).
 
 import { clampCards } from './cards.js';
 
-const SCREENS = ['login', 'desktop', 'remote'];
+const SCREENS = ['login', 'desktop'];
 
 export const getScreen = (name) => document.getElementById(`screen-${name}`);
 

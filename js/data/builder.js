@@ -7,6 +7,7 @@ export const SECTIONS = [
   { id: 'rat', title: 'RAT' },
   { id: 'trojan', title: 'Троян' },
   { id: 'chimera', title: 'Химера' },
+  { id: 'brute', title: 'Брутфорс' },              // глава 2; до неё закрыт (state.builder.brute)
   { id: 'stealer', title: 'Стиллер', soon: true }, // неактивен
 ];
 
@@ -22,7 +23,7 @@ export const TARGET = {
   ip: station.ip,
   os: station.os.replace(/\s*\(.*/, ''),         // «Windows 11 Pro 23H2 (обновлялась…)»
   arch: station.arch,
-  user: station.user.replace(/\s*\(.*/, ''),     // «sensei (администратор)»
+  user: station.user.replace(/\s*\(.*/, ''),     // «sesnei (администратор)»
   port: 2211,
   antivirus: station.antivirus.replace(/:.*/, ''), // «Защитник Windows: спит»
   vuln: VULNS[0],                                 // подходит любая
@@ -56,7 +57,7 @@ export function isRight(id, value) {
 
 // Строки лога по этапам: доставка, внедрение, сбор данных. {port} подставляется
 export const SCOUT_LOG = [
-  ['сборка scout.pkg … ok', 'маршрут через sensei-gateway', 'стучимся в порт {port}', 'посылка у двери'],
+  ['сборка scout.pkg … ok', 'маршрут через sesnei-gateway', 'стучимся в порт {port}', 'посылка у двери'],
   ['порт {port} открывает', 'притворяемся обновлением', 'обживаем уголок памяти', 'якорь закреплён'],
   ['читаем железо', 'считаем порты', 'подглядываем в антивирус', 'список программ … ok', 'пакуем конфиг'],
 ];
@@ -103,3 +104,65 @@ export const EXPLOIT_LOG = [
   ['убираем оригинальный {mask}', 'встаём на его место', 'сохранёнки не трогаем'],
   ['автозапуск … ok', 'прячем процесс', 'якорь закреплён'],
 ];
+
+// ---------- Брутфорс (глава 2) ----------
+// Бутафория: никакого подбора нет, «пароли» — заготовленные строки для мелькания на экране.
+
+export const BRUTE_TARGETS = [{ id: 'locked', host: 'DOXER-STATION' }]; // имя папки — смаз
+
+// Порядок — тот же, в котором Сэнди советует следующий словарь. size — сколько паролей (у полного перебора — нет)
+export const BRUTE_DICTS = [
+  {
+    id: 'rockyou',
+    title: 'rockyou.txt',
+    size: 14_344_391,
+    count: '14 344 391 пароль',
+    note: 'самые популярные пароли в мире',
+  },
+  {
+    id: 'sesnei',
+    title: 'словарь сеснея',
+    size: 48_000,
+    count: '~48 000',
+    note: 'собран Сэнди из данных цели: имена, даты, клички, игры',
+  },
+  {
+    id: 'all',
+    title: 'все комбинации',
+    size: null,
+    count: 'полный перебор',
+    note: 'длина 1–16, все символы',
+  },
+];
+
+export const getDict = (id) => BRUTE_DICTS.find((dict) => dict.id === id);
+
+export const BRUTE_THREADS = { min: 1, max: 64, step: 1, value: 8 };
+
+// Если прыгнули на шаг, где форма уже заполнена
+export const BRUTE_SAMPLE = { target: 'locked', dict: 'rockyou', threads: 16 };
+
+// Что мелькает на экране. Всё выдумано: шуточные «пароли», не настоящий список
+export const BRUTE_ROCKYOU_WORDS = [
+  'kartoshka1', 'pelmen777', 'myshka_00', 'tapochki', 'kompot2', 'banan4ik', 'oblako9', 'pirog_pirog',
+  'zubik42', 'shokolad', 'kolbaska', 'vareniki8', 'lisichka', 'chaynik_1', 'pomidorka', 'ogurez99',
+  'kotleta', 'blinchik5', 'morkovka', 'sushki_3', 'pryanik', 'kisel_00', 'babochka7', 'gruzdik',
+];
+
+// Словарь сеснея: Сэнди собрала из его данных. TODO(автор): можно дополнить своими
+export const BRUTE_SESNEI_WORDS = [
+  'sesnei2005', 'bulbik22', 'minecraft123', 'sims4ever', '22112005', 'bulbik2211', 'sesnei_bulbik', 'winx4ever',
+  'doxer2005', 'sesnei!', 'bulbik<3', '2211sesnei', 'minecraft2005', 'sims3forever', 'bulbik_love', 'sesnei1234',
+  '22.11.2005', 'doxerstation', 'sesnei22', 'bulbik2005', 'steam_sesnei', 'winxclub', 'sesneiloh', 'BULBIK',
+];
+
+// Полный перебор: из этих символов
+export const BRUTE_CHARSET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*_-+=?';
+
+// Лог по этапам: словарь, перебор, проверка. {dict}, {count}, {threads}, {rate} подставляются
+export const BRUTE_LOG = {
+  start: ['цель: зашифрованная папка', 'словарь «{dict}» … {count}', 'потоков: {threads} · {rate} паролей/сек'],
+  end: ['словарь исчерпан', 'совпадений: 0'],
+  allStart: ['цель: зашифрованная папка', 'режим: полный перебор, длина 1–16', 'потоков: {threads} · {rate} паролей/сек'],
+  allStop: ['остановлено', 'проверено: капля в море'],
+};

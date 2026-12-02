@@ -5,10 +5,12 @@ import { initDesktop } from './desktop.js';
 import { startStory } from './engine.js';
 import { initIntro } from './intro.js';
 import { initBuilder } from './modules/builder.js';
+import { initDecrypt } from './modules/decrypt.js';
 import { initMap } from './modules/map.js';
+import { initRemote } from './modules/remote/desk.js';
 import { initScout } from './modules/scout.js';
 import { initSandy } from './sandy.js';
-import { handleReset } from './store.js';
+import { handleReset, migrateSave } from './store.js';
 
 // Панель разработчика: на проде без ?dev её код даже не загружается
 function isDev() {
@@ -17,10 +19,13 @@ function isDev() {
 }
 
 async function start() {
+  migrateSave(); // до всего: карточки и шаг читаются из сохранения
   initDesktop();
   initMap(); // до initCards: карточки узлов восстанавливаются вместе с остальными
   initScout();
   initBuilder();
+  initDecrypt();
+  initRemote();
   initCards();
   initSandy();
   initIntro();

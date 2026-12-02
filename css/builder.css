@@ -232,3 +232,67 @@
   .chimera-target > :is([data-field="os"], [data-field="antivirus"], [data-field="vuln"]) { grid-column: 1 / -1; }
   .chimera-mask .ports { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* ---------- Брутфорс (глава 2) ---------- */
+/* До главы 2 закрыт: тусклый, но клик есть — на него отзывается Сэнди */
+.builder-item.is-locked { color: var(--dim); cursor: not-allowed; }
+
+.brute { display: flex; flex: 1; align-self: flex-start; align-items: flex-start; gap: 24px; min-width: 0; padding-right: 10px; }
+.brute fieldset { flex: 1; max-width: 600px; }
+.brute .field-error { min-height: 18px; color: var(--danger); line-height: 18px; }
+.brute-targets { grid-template-columns: 1fr; }
+.brute-targets .port { height: 44px; }
+.brute-target-name { display: flex; align-items: center; gap: 4px; }
+
+/* Словари: название, размер, описание; испробованный — «✗ пусто» */
+.brute-dicts .ports { align-items: stretch; }
+.brute-dict.port {
+  height: auto;
+  min-height: 96px;
+  align-content: start;
+  justify-items: start;
+  gap: 3px;
+  padding: 10px 12px;
+  text-align: left;
+}
+.brute-dict-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; }
+.brute-count-note { color: var(--text-2); font: 400 11px var(--mono); }
+.brute-note { color: var(--dim); font-size: 11px; line-height: 1.35; }
+.brute-empty { display: none; color: var(--warn); font: 400 10px var(--mono); white-space: nowrap; }
+.brute-dict.is-empty .brute-empty { display: inline; }
+.brute-dict.is-empty .port-number { color: var(--muted); }
+.brute-dict.is-empty:has(:checked) .port-number { color: var(--accent); }
+
+.brute-threads .field-label { display: flex; justify-content: space-between; }
+.brute-count { color: var(--accent); font: 400 13px var(--mono); }
+.brute-threads input[type="range"] { width: 100%; margin: 4px 0 0; accent-color: var(--accent); cursor: pointer; }
+.brute fieldset:disabled input[type="range"] { cursor: default; }
+
+/* Ход перебора */
+.brute-side { position: sticky; top: 0; display: grid; flex: none; gap: 12px; width: clamp(250px, 34cqw, 390px); }
+.brute-side .run { max-width: none; height: 250px; margin: 0; }
+.brute-live {
+  padding: 14px 18px;
+  background: var(--window);
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+}
+.brute-word {
+  overflow: hidden;
+  color: var(--text);
+  font: 500 18px/1.4 var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.brute-stats {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 14px;
+  margin: 10px 0 0;
+  font: 400 11.5px var(--mono);
+}
+.brute-stats dt { color: var(--muted); }
+.brute-stats dd { margin: 0; color: var(--text-2); text-align: right; }
+.brute-stats dd[data-stat="left"] { color: var(--accent); }
+.brute-stop { width: 100%; height: 36px; margin-top: 12px; border-color: rgb(124 224 195 / .3); color: var(--accent); }
+.brute-stop:disabled { cursor: default; }

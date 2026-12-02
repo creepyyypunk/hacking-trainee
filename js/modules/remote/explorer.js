@@ -1,0 +1,307 @@
+// Проводник на доксер-станции: боковая панель, адресная строка, список файлов. Всё бутафория.
+// Данные — data/files.js, подписи — remoteTexts.explorer в story.js.
+// header.dump (после скана) можно перетащить мышью на вкладку «Дешифратор» или в его зону загрузки.
+
+import { emit } from '../../bus.js';
+import { FOLDERS, HOME_PATH, LOCKED, SIDEBAR } from '../../data/files.js';
+import { createSmear } from '../../smear.js';
+import { play } from '../../sound.js';
+import { remoteTexts } from '../../story.js';
+import { fillText } from '../../text.js';
+import { hasFile, sendToDecrypt } from '../decrypt.js';
+import { openApp, render as renderWin, state } from './core.js';
+import { icon } from './icons.js';
+
+const TEXT = remoteTexts.explorer;
+const DRAG_PX = 4; // дальше — это уже перетаскивание, а не клик
+
+let selectedId = null; // выделенная строка в текущей папке
+
+export function resetExplorer() {
+  selectedId = null;
+  dropGhost();
+}
+
+export const explorerApp = {
+  icon: 'explorer',
+  title: () => folderTitle(state.folder),
+  size: ({ w, h }) => ({ w: Math.min(860, w - 40), h: Math.min(500, h - 30) }),
+  render: renderExplorer,
+};
+
+const folderTitle = (id) => (id === LOCKED.id ? '' : FOLDERS[id].title);
+
+// Элементы папки, которые сейчас видны: header.dump — только после скана
+const visibleItems = (id) => FOLDERS[id].items.filter((item) => item.after !== 'scan' || state.scan === 'done');
+
+// ---------- Разметка ----------
+
+function renderExplorer(body) {
+  const scanning = state.scan === 'running';
+  const items = visibleItems(state.folder);
+  body.innerHTML = `
+    <div class="fx">
+      <div class="fx-bar">
+        <button class="fx-up" type="button" aria-label="${TEXT.up}" ${FOLDERS[state.folder].parent ? '' : 'disabled'}>${icon('up')}</button>
+        <nav class="fx-path" aria-label="${TEXT.path}"></nav>
+      </div>
+      <div class="fx-main">
+        <nav class="fx-side" aria-label="${TEXT.side}"></nav>
+        <div class="fx-view">
+          <div class="fx-row fx-head" aria-hidden="true">
+            ${TEXT.columns.map((name) => `<span>${name}</span>`).join('')}
+          </div>
+          <div class="fx-list" role="list"></div>
+        </div>
+      </div>
+      <footer class="fx-status">
+        <span class="fx-count">${fillText(TEXT.count, { count: items.length })}</span>
+        <span class="fx-scan" ${scanning ? '' : 'hidden'}>
+          <span class="fx-scan-text">${TEXT.scanning}</span>
+          <span class="fx-scan-bar"><span class="fx-scan-fill"></span></span>
+        </span>
+      </footer>
+    </div>`;
+
+  const root = body.querySelector('.fx');
+  root.querySelector('.fx-main').inert = scanning; // пока идёт скан — никуда не уйти
+  root.querySelector('.fx-bar').inert = scanning;
+  root.querySelector('.fx-up').addEventListener('click', () => navigate(FOLDERS[state.folder].parent));
+  fillPath(root.querySelector('.fx-path'));
+  fillSide(root.querySelector('.fx-side'));
+
+  const list = root.querySelector('.fx-list');
+  if (state.folder === 'downloads' && state.scan === 'done') root.querySelector('.fx-view').prepend(createBanner());
+  for (const item of items) list.append(createRow(item));
+  if (!items.length) addText(list, 'p', 'fx-empty', TEXT.empty);
+}
+
+function fillPath(nav) {
+  const chain = [];
+  for (let id = state.folder; id; id = FOLDERS[id].parent) chain.unshift(id);
+  for (const name of HOME_PATH) addCrumb(nav, name, null);
+  chain.forEach((id) => addCrumb(nav, FOLDERS[id].title, id === state.folder ? null : id));
+}
+
+function addCrumb(nav, name, target) {
+  if (nav.childElementCount) nav.insertAdjacentHTML('beforeend', icon('chevron', 'fx-sep'));
+  const crumb = addText(nav, target ? 'button' : 'span', 'fx-crumb', name);
+  if (!target) return;
+  crumb.type = 'button';
+  crumb.addEventListener('click', () => navigate(target));
+}
+
+function fillSide(nav) {
+  for (const id of SIDEBAR) {
+    const locked = id === LOCKED.id;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `fx-side-item ${locked ? 'is-locked' : ''} ${id === state.folder ? 'is-active' : ''}`;
+    button.dataset.id = id;
+    button.innerHTML = icon(locked ? 'locked' : id === 'root' ? 'home' : 'folder');
+    if (locked) button.append(createSmear(LOCKED.smear));
+    else addText(button, 'span', '', FOLDERS[id].title);
+    button.addEventListener('click', () => (locked ? openLocked() : navigate(id)));
+    nav.append(button);
+  }
+}
+
+// Строка списка: имя, дата, тип, размер
+function createRow(item) {
+  const row = document.createElement('div');
+  const locked = item.kind === 'locked';
+  const folder = item.kind === 'folder';
+  row.className = `fx-row fx-item ${locked ? 'is-locked' : ''} ${item.id === selectedId ? 'is-selected' : ''}`;
+  row.dataset.id = item.id;
+  row.dataset.kind = item.kind;
+  row.setAttribute('role', 'listitem');
+  row.tabIndex = 0;
+
+  const name = addText(row, 'span', 'fx-name', '');
+  name.innerHTML = icon(locked ? 'locked' : item.kind);
+  if (locked) name.append(createSmear(LOCKED.smear));
+  else addText(name, 'span', 'fx-label', folder ? FOLDERS[item.id].title : item.name);
+  if (locked) addScan(name);
+
+  addText(row, 'span', '', item.date);
+  addText(row, 'span', '', locked ? LOCKED.type : folder ? TEXT.folderType : item.type);
+  addText(row, 'span', 'fx-size', locked ? LOCKED.size : folder ? '' : item.size);
+
+  row.addEventListener('click', (event) => {
+    if (!event.target.closest('button')) openItem(item);
+  });
+  row.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.target === row) openItem(item);
+  });
+  if (item.kind === 'dump') makeFileDrag(row, item.id);
+  return row;
+}
+
+// «Сканировать» у зашифрованной папки — когда брутфорс не справился
+function addScan(parent) {
+  if (state.scan !== 'ready' && state.scan !== 'running') return;
+  const button = addText(parent, 'button', 'rd-action fx-scan-btn', '');
+  button.type = 'button';
+  button.dataset.action = 'scan';
+  button.innerHTML = `${icon('scan')}<span>${TEXT.scan}</span>`;
+  button.disabled = state.scan === 'running';
+  button.addEventListener('click', startScan);
+}
+
+export function startScan() {
+  if (state.scan !== 'ready') return;
+  play('key');
+  emit('remote:scan:locked'); // сцену запустит сценарий
+}
+
+// Плашка над списком «Загрузок»: header.dump готов
+function createBanner() {
+  const banner = document.createElement('div');
+  banner.className = 'fx-banner';
+  banner.innerHTML = `
+    ${icon('dump')}
+    <div class="fx-banner-text">
+      <p class="fx-banner-title">${TEXT.banner.title}</p>
+      <p>${TEXT.banner.text}</p>
+    </div>
+    <button class="rd-action is-accent" type="button" data-action="send">${icon('send')}<span></span></button>`;
+  const button = banner.querySelector('button');
+  button.querySelector('span').textContent = hasFile('header') ? TEXT.banner.sent : TEXT.banner.send;
+  button.addEventListener('click', () => sendToDecrypt('header'));
+  addText(banner, 'p', 'fx-banner-hint', TEXT.banner.hint);
+  return banner;
+}
+
+// ---------- Действия ----------
+
+function navigate(id) {
+  if (!id || id === state.folder) return;
+  state.folder = id;
+  selectedId = null;
+  renderWin('explorer');
+  emit(`remote:folder:${id}`);
+}
+
+function openLocked() {
+  play('error');
+  openApp('locked');
+}
+
+function select(id) {
+  selectedId = id;
+  document.querySelectorAll('.fx-item').forEach((row) => row.classList.toggle('is-selected', row.dataset.id === id));
+}
+
+function openItem(item) {
+  select(item.id);
+  switch (item.kind) {
+    case 'folder':
+      navigate(item.id);
+      return;
+    case 'locked':
+      openLocked();
+      return;
+    case 'image':
+      state.photo = item.id;
+      openApp('viewer');
+      break;
+    case 'doc':
+      state.note = `doc:${item.id}`;
+      openApp('notepad');
+      break;
+    default:
+      play('key');
+  }
+  emit(`remote:${item.kind}:${item.id}`, { name: item.name });
+}
+
+// Для сцены скана: строка зашифрованной папки и полоса в строке состояния
+export function getScanView() {
+  const root = document.querySelector('.rw[data-app="explorer"] .fx');
+  if (!root) return null;
+  return {
+    row: root.querySelector('.fx-item[data-kind="locked"]'),
+    status: root.querySelector('.fx-scan'),
+    text: root.querySelector('.fx-scan-text'),
+    fill: root.querySelector('.fx-scan-fill'),
+  };
+}
+
+// ---------- Перетаскивание файла в дешифратор ----------
+
+let ghost = null;
+
+const DROP_TARGETS = '#tab-decrypt, .dc-drop';
+
+function makeFileDrag(row, id) {
+  let start = null;
+  let dragged = false;
+
+  row.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || event.target.closest('button')) return;
+    start = { x: event.clientX, y: event.clientY };
+    dragged = false;
+    row.setPointerCapture(event.pointerId);
+  });
+  row.addEventListener('pointermove', (event) => {
+    if (!start) return;
+    if (!dragged) {
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) <= DRAG_PX) return;
+      dragged = true;
+      select(id);
+      createGhost(row);
+    }
+    moveGhost(event);
+  });
+  const finish = (event, drop) => {
+    if (!start) return;
+    start = null;
+    if (!dragged) return;
+    const target = drop && findTarget(event);
+    dropGhost();
+    if (target) sendToDecrypt(id);
+  };
+  row.addEventListener('pointerup', (event) => finish(event, true));
+  row.addEventListener('pointercancel', (event) => finish(event, false));
+  // После перетаскивания браузер шлёт click — он не должен открыть файл
+  row.addEventListener('click', (event) => {
+    if (dragged) event.stopImmediatePropagation();
+    dragged = false;
+  }, true);
+}
+
+function createGhost(row) {
+  ghost = document.createElement('div');
+  ghost.className = 'file-ghost';
+  ghost.innerHTML = row.querySelector('.fx-name').innerHTML;
+  document.body.append(ghost);
+  document.body.classList.add('is-dragging-file');
+}
+
+function findTarget({ clientX, clientY }) {
+  return document.elementFromPoint(clientX, clientY)?.closest(DROP_TARGETS) ?? null;
+}
+
+function moveGhost(event) {
+  ghost.style.transform = `translate(${event.clientX + 12}px, ${event.clientY + 10}px)`;
+  const target = findTarget(event);
+  document.querySelectorAll('.is-drop-over').forEach((el) => { if (el !== target) el.classList.remove('is-drop-over'); });
+  target?.classList.add('is-drop-over');
+}
+
+// Убирает призрак файла и подсветку целей (и при прыжке посреди перетаскивания)
+function dropGhost() {
+  ghost?.remove();
+  ghost = null;
+  document.querySelectorAll('.file-ghost').forEach((el) => el.remove());
+  document.body.classList.remove('is-dragging-file');
+  document.querySelectorAll('.is-drop-over').forEach((el) => el.classList.remove('is-drop-over'));
+}
+
+function addText(parent, tag, className, text) {
+  const el = document.createElement(tag);
+  el.className = className;
+  el.textContent = text;
+  parent.append(el);
+  return el;
+}

@@ -7,7 +7,9 @@ import { getSpeed, getStats, setSpeed } from './clock.js';
 import { clampToScreen, makeDraggable } from './drag.js';
 import { getCurrent, goTo, skip } from './engine.js';
 import { getStatus as getBuilderStatus } from './modules/builder.js';
+import { getStatus as getDecryptStatus } from './modules/decrypt.js';
 import { getLayer, getProgress, getStation } from './modules/map.js';
+import { getStatus as getRemoteStatus } from './modules/remote/desk.js';
 import { getStatus as getScoutStatus } from './modules/scout.js';
 import {
   beginScript, comment, compute, EMOTIONS, endScript, getMode, sayScript, setEmotion,
@@ -93,6 +95,8 @@ function build() {
         <dt>станция</dt><dd data-part="station"></dd>
         <dt>разведчик</dt><dd data-part="scout"></dd>
         <dt>конструктор</dt><dd data-part="builder"></dd>
+        <dt>стол</dt><dd data-part="remote"></dd>
+        <dt>дешифратор</dt><dd data-part="decrypt"></dd>
         <dt>Сэнди</dt><dd data-part="sandy"></dd>
         <dt>живёт</dt><dd data-part="stats" title="таймеры / циклы / анимации / подписки"></dd>
       </dl>
@@ -242,6 +246,8 @@ function refresh() {
   setText(parts.station, getStation());
   setText(parts.scout, getScoutStatus());
   setText(parts.builder, getBuilderStatus());
+  setText(parts.remote, getRemoteStatus());
+  setText(parts.decrypt, getDecryptStatus());
   setText(parts.sandy, MODES[mode]);
   setText(parts.stats, `${timers} / ${loops} / ${animations} / ${countListeners()}`);
   setText(parts.sound, isSoundEnabled() ? 'звук: вкл' : 'звук: выкл');

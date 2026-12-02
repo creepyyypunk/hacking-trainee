@@ -68,7 +68,7 @@ export const LAYERS = {
       },
       // Прямой ход к сеснею: появляется, когда его сеть уже открыта
       {
-        id: 'shortcut', to: 'sensei', after: 'sensei', type: 'transit', icon: 'route', name: 'mow-local-node', x: 0.84, y: 0.17,
+        id: 'shortcut', to: 'sesnei', after: 'sesnei', type: 'transit', icon: 'route', name: 'mow-local-node', x: 0.84, y: 0.17,
         config: {
           hostname: 'mow-local-node', ip: '100.104.0.1', mac: '00:1B:••:••:••:E9', kind: 'прорубленный ход',
           os: 'NodeOS 5.0', ports: 'все, что Сэнди выбила', status: 'прямиком к сеснею, он не в курсе',
@@ -241,9 +241,9 @@ export const LAYERS = {
         },
       },
       {
-        id: 'hidden', to: 'sensei', found: true, hidden: true, type: 'transit', icon: 'unlocked', name: 'sensei network', x: 0.74, y: 0.72,
+        id: 'hidden', to: 'sesnei', found: true, hidden: true, type: 'transit', icon: 'unlocked', name: 'sesnei network', x: 0.74, y: 0.72,
         config: {
-          hostname: 'sensei-gateway', ip: '100.104.7.21', mac: 'DE:AD:••:••:••:EF', kind: 'шлюз частной сети',
+          hostname: 'sesnei-gateway', ip: '100.104.7.21', mac: 'DE:AD:••:••:••:EF', kind: 'шлюз частной сети',
           os: 'SesneyOS, сборка «не лезь»', ports: 'были закрыты', status: 'защита снята',
         },
       },
@@ -257,12 +257,12 @@ export const LAYERS = {
   },
 
   // ---------- 7–8. Сеть сеснея ----------
-  sensei: {
+  sesnei: {
     nodes: [
       {
-        id: 'sensei-hub', type: 'transit', icon: 'server', name: 'sensei-hub', x: 0.5, y: 0.46,
+        id: 'sesnei-hub', type: 'transit', icon: 'server', name: 'sesnei-hub', x: 0.5, y: 0.46,
         config: {
-          hostname: 'sensei-hub', ip: '192.168.1.1', mac: 'DE:AD:••:••:••:01', kind: 'домашний хаб',
+          hostname: 'sesnei-hub', ip: '192.168.1.1', mac: 'DE:AD:••:••:••:01', kind: 'домашний хаб',
           os: 'SesneyOS, патчи «на выходных»', ports: '53, 80, 443, 1337', status: 'думает, что его не видно',
         },
       },
@@ -273,7 +273,7 @@ export const LAYERS = {
           hostname: 'DOXER-STATION',
           ip: '192.168.1.42',
           status: 'доступ заблокирован',
-          user: 'sensei (администратор)',
+          user: 'sesnei (администратор)',
           os: 'Windows 11 Pro 23H2 (обновлялась 2 года назад)',
           // TODO(автор): железо поменять на реальное
           arch: 'x64',
@@ -302,14 +302,14 @@ export const LAYERS = {
         },
       },
       {
-        id: 'sensei-uplink', to: 'node', uplink: true, type: 'transit', icon: 'uplink', x: 0.79, y: 0.79,
+        id: 'sesnei-uplink', to: 'node', uplink: true, type: 'transit', icon: 'uplink', x: 0.79, y: 0.79,
         config: {
           hostname: 'uplink.mow', ip: '192.168.1.2', mac: 'DE:AD:••:••:••:02', kind: 'обратный канал',
           os: 'SesneyOS, сборка «не лезь»', ports: '179', status: 'дверь вынесена, можно выходить',
         },
       },
     ],
-    links: [['sensei-hub', 'station'], ['sensei-hub', 'doxphone'], ['sensei-hub', 'sensei-uplink']],
+    links: [['sesnei-hub', 'station'], ['sesnei-hub', 'doxphone'], ['sesnei-hub', 'sesnei-uplink']],
   },
 };
 

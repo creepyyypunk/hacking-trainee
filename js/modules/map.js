@@ -192,7 +192,11 @@ function fillNodeCard(body, node) {
   body.append(wrap);
 
   if (node.open && state.station === 'open') {
-    addAction(body, 'enter', mapTexts.enter, (button) => act(`map:enter:${node.id}`, button), 'is-go');
+    // «Войти» остаётся навсегда: после главы 1 — переподключение к столу (modules/remote/desk.js)
+    addAction(body, 'enter', mapTexts.enter, async (button) => {
+      await act(`map:enter:${node.id}`, button);
+      button.disabled = false;
+    }, 'is-go');
   } else if (node.type === 'endpoint') {
     addAction(body, 'hack', mapTexts.hack, () => hack(node.id));
   }

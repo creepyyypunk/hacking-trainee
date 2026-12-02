@@ -1,0 +1,309 @@
+// Раздел «Дешифратор» — общий на всю игру. Всё бутафория: «анализ» — анимация заготовленных строк.
+// Файлы, которые можно расшифровывать, — DECRYPT_FILES в data/files.js; подписи — decryptTexts в story.js.
+// Файл попадает сюда кнопкой «Отправить в дешифратор», перетаскиванием из проводника стола
+// (на вкладку или в зону загрузки) или через «выбери».
+// Анализ запускает сценарий: клик — событие decrypt:analyze, сцена — decrypt:play:analyze.
+
+import { emit, on } from '../bus.js';
+import { animate, wait } from '../clock.js';
+import { DECRYPT_FILES } from '../data/files.js';
+import { FAKE_KEYS } from '../data/notes.js';
+import { freezeTabs, openTab, registerTab } from '../desktop.js';
+import { decryptText, shake } from '../effects.js';
+import { DECRYPT_TIMING as T } from '../remote-config.js';
+import { compute } from '../sandy.js';
+import { play } from '../sound.js';
+import { decryptTexts as TEXT } from '../story.js';
+import { state as remote } from './remote/core.js';
+
+const defaults = () => ({
+  files: [],      // загруженные файлы (ключи DECRYPT_FILES)
+  selected: null, // выбранный в списке
+  analyzed: [],   // уже проанализированные: результат и поле ключа видны сразу
+  running: false, // идёт анализ
+});
+const state = defaults();
+
+// Откуда файл берётся в игре: пока условия нет, в «выбери» его не видно
+const AVAILABLE = {
+  header: () => remote.scan === 'done',
+};
+
+let view = null;   // открытое окно: { root, render }
+let keyValue = ''; // введённый ключ живёт до перезагрузки (и пока окно закрыто)
+let keyHint = '';
+
+export function initDecrypt() {
+  registerTab('decrypt', mountDecrypt);
+  on('decrypt:play:analyze', playAnalyze);
+}
+
+// ---------- Состояние ----------
+
+export const getStatus = () => {
+  const files = state.files.map((id) => `${id}${state.analyzed.includes(id) ? ' ✓' : ''}`).join(', ') || '—';
+  return `${files}${state.running ? ' · анализ' : ''}`;
+};
+
+export const hasFile = (id) => state.files.includes(id);
+
+// Окно закрывает desktop.reset
+export function reset() {
+  Object.assign(state, defaults());
+  keyValue = '';
+  keyHint = '';
+}
+
+// decrypt — правка состояния: чего в ней нет, остаётся как было
+export function applyState({ decrypt }) {
+  if (!Object.keys(decrypt).length) return;
+  const before = JSON.stringify(state);
+  Object.assign(state, structuredClone(decrypt));
+  if (JSON.stringify(state) !== before) view?.render();
+}
+
+// Файл со стола — сюда: окно открывается, файл выбран
+export function sendToDecrypt(id) {
+  if (!DECRYPT_FILES[id]) return;
+  play('dot');
+  openTab('decrypt');
+  addFile(id);
+}
+
+function addFile(id) {
+  const added = !state.files.includes(id);
+  if (added) state.files = [...state.files, id];
+  state.selected = id;
+  view?.render();
+  if (added) emit(`decrypt:add:${id}`);
+}
+
+// ---------- Окно ----------
+
+function mountDecrypt({ body }) {
+  body.classList.add('is-decrypt');
+  const root = document.createElement('div');
+  root.className = 'dc';
+  body.prepend(root);
+
+  function render() {
+    root.innerHTML = `
+      <section class="dc-side">
+        <div class="dc-drop">
+          <svg class="dc-drop-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4.5 14v4.5a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5V14"/></svg>
+          <p>${TEXT.drop} <button class="dc-pick" type="button">${TEXT.pick}</button></p>
+          <p class="dc-drop-note" aria-live="polite"></p>
+          <div class="dc-picker" hidden></div>
+        </div>
+        <p class="dc-label">${TEXT.files}</p>
+        <ul class="dc-files"></ul>
+        <button class="btn dc-analyze" id="decrypt-analyze" type="button">${TEXT.analyze}</button>
+      </section>
+      <section class="dc-out">
+        <header class="dc-out-head">
+          <span>${TEXT.output}</span>
+          <span class="dc-out-file"></span>
+        </header>
+        <div class="run-bar"><div class="run-fill"></div></div>
+        <ol class="dc-log"></ol>
+        <div class="dc-result"></div>
+      </section>`;
+
+    fillFiles(root.querySelector('.dc-files'));
+    const analyze = root.querySelector('.dc-analyze');
+    analyze.disabled = !state.selected || state.running;
+    analyze.addEventListener('click', onAnalyze);
+    root.querySelector('.dc-pick').addEventListener('click', togglePicker);
+    root.querySelector('.dc-side').inert = state.running;
+    watchNativeDrop(root.querySelector('.dc-drop'));
+
+    const file = DECRYPT_FILES[state.selected];
+    root.querySelector('.dc-out-file').textContent = file?.name ?? '';
+    if (!file) addText(root.querySelector('.dc-log'), 'li', 'dc-empty', TEXT.idle);
+    else if (state.analyzed.includes(state.selected)) showResult(file, false);
+    else if (!state.running) addText(root.querySelector('.dc-log'), 'li', 'dc-empty', TEXT.ready);
+  }
+
+  view = { root, render };
+  render();
+  return () => { view = null; };
+}
+
+function fillFiles(list) {
+  if (!state.files.length) {
+    addText(list, 'li', 'dc-files-empty', TEXT.noFiles);
+    return;
+  }
+  for (const id of state.files) {
+    const file = DECRYPT_FILES[id];
+    const item = addText(list, 'li', '', '');
+    const button = addText(item, 'button', `dc-file ${id === state.selected ? 'is-active' : ''}`, '');
+    button.type = 'button';
+    addText(button, 'span', 'dc-file-name', file.name);
+    addText(button, 'span', 'dc-file-note', `${file.size} · ${state.analyzed.includes(id) ? TEXT.analyzed : TEXT.loaded}`);
+    button.addEventListener('click', () => {
+      if (state.selected === id) return;
+      state.selected = id;
+      view.render();
+    });
+  }
+}
+
+// «выбери»: файлы, которые уже можно достать со станции
+function togglePicker() {
+  const picker = view.root.querySelector('.dc-picker');
+  picker.hidden = !picker.hidden;
+  if (picker.hidden) return;
+  picker.replaceChildren();
+  const ids = Object.keys(DECRYPT_FILES).filter((id) => AVAILABLE[id]?.());
+  if (!ids.length) addText(picker, 'p', 'dc-picker-empty', TEXT.pickEmpty);
+  for (const id of ids) {
+    const button = addText(picker, 'button', 'dc-picker-item', '');
+    button.type = 'button';
+    addText(button, 'span', 'dc-file-name', DECRYPT_FILES[id].name);
+    addText(button, 'span', 'dc-file-note', DECRYPT_FILES[id].source);
+    button.addEventListener('click', () => {
+      picker.hidden = true;
+      play('dot');
+      addFile(id);
+    });
+  }
+}
+
+// Настоящий файл с компьютера сюда не пустим, но и браузер не должен его открыть вместо игры
+function watchNativeDrop(zone) {
+  zone.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    zone.classList.add('is-drop-over');
+  });
+  zone.addEventListener('dragleave', () => zone.classList.remove('is-drop-over'));
+  zone.addEventListener('drop', (event) => {
+    event.preventDefault();
+    zone.classList.remove('is-drop-over');
+    zone.querySelector('.dc-drop-note').textContent = TEXT.foreign;
+    play('error');
+  });
+}
+
+function onAnalyze() {
+  if (!state.selected || state.running) return;
+  play('key');
+  if (state.analyzed.includes(state.selected)) {
+    view.render(); // уже знаем ответ
+    return;
+  }
+  emit('decrypt:analyze', { file: state.selected });
+}
+
+// ---------- Результат и ключ ----------
+
+// animated — строки появляются расшифровкой (сразу после анализа)
+async function showResult(file, animated) {
+  const { root } = view;
+  const log = root.querySelector('.dc-log');
+  if (!animated) {
+    log.replaceChildren();
+    for (const line of file.log) addText(log, 'li', '', `› ${line}`);
+    root.querySelector('.run-fill').style.transform = 'scaleX(1)';
+  }
+  const box = root.querySelector('.dc-result');
+  box.replaceChildren();
+  const list = addText(box, 'dl', 'dc-rows', '');
+  for (const [label, value, danger] of file.result) {
+    addText(list, 'dt', '', label);
+    const dd = addText(list, 'dd', danger ? 'is-danger' : '', animated ? '' : value);
+    if (animated) {
+      play('key');
+      await decryptText(dd, value, T.resultRow);
+    }
+  }
+  if (file.key) addKeyForm(box);
+}
+
+function addKeyForm(box) {
+  const form = document.createElement('form');
+  form.className = 'dc-key';
+  form.noValidate = true;
+  form.autocomplete = 'off';
+  form.innerHTML = `
+    <label class="field-label" for="decrypt-key">${TEXT.key.label}</label>
+    <div class="dc-key-row">
+      <input class="input" id="decrypt-key" type="text" maxlength="24" spellcheck="false" autocomplete="off"
+        placeholder="${TEXT.key.placeholder}">
+      <button class="btn" type="submit">${TEXT.key.send}</button>
+    </div>
+    <p class="field-error" aria-live="polite"></p>`;
+  const input = form.querySelector('input');
+  const error = form.querySelector('.field-error');
+  input.value = keyValue;
+  error.textContent = keyHint;
+  input.setAttribute('aria-invalid', String(Boolean(keyHint)));
+  input.addEventListener('input', () => {
+    keyValue = input.value;
+    keyHint = '';
+    error.textContent = '';
+    input.setAttribute('aria-invalid', 'false');
+  });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    tryKey(form, input, error);
+  });
+  box.append(form);
+}
+
+// Пока любой ключ неверный: настоящий найдётся позже по сюжету
+function tryKey(form, input, error) {
+  const key = input.value.trim().toUpperCase().replace(/\s/g, '');
+  keyHint = key ? TEXT.key.wrong : TEXT.key.empty;
+  error.textContent = keyHint;
+  input.setAttribute('aria-invalid', 'true');
+  shake(form, 4, T.keyShake);
+  play('error');
+  if (!key) return;
+  emit(FAKE_KEYS.includes(key) ? 'decrypt:key:fake' : 'decrypt:key:wrong', { key });
+}
+
+// ---------- Анализ ----------
+
+async function playAnalyze() {
+  const id = state.selected;
+  const file = DECRYPT_FILES[id];
+  if (!file) return;
+  if (!view) openTab('decrypt');
+  state.running = true;
+  view.render();
+  freezeTabs(true);
+
+  const { root } = view;
+  const log = root.querySelector('.dc-log');
+  const fill = root.querySelector('.run-fill');
+  const total = T.line * file.log.length;
+  compute(total + T.resultRow * file.result.length);
+  log.replaceChildren();
+  fill.style.transform = 'scaleX(1)';
+  animate(fill, { transform: ['scaleX(0)', 'scaleX(1)'] }, { duration: total, easing: 'linear' });
+  play('dot');
+
+  for (const line of file.log) {
+    const item = addText(log, 'li', '', '');
+    decryptText(item, `› ${line}`, T.lineDecrypt);
+    play('key');
+    await wait(T.line);
+  }
+  await showResult(file, true);
+
+  state.analyzed = [...state.analyzed, id];
+  state.running = false;
+  freezeTabs(false);
+  view.render(); // то же самое, но уже без анимаций
+  play('confirm');
+  emit('decrypt:done', { file: id });
+}
+
+function addText(parent, tag, className, text) {
+  const el = document.createElement(tag);
+  el.className = className;
+  el.textContent = text;
+  parent.append(el);
+  return el;
+}

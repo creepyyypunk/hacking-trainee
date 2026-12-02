@@ -19,6 +19,24 @@ export function saveState(patch) {
   }
 }
 
+// ---------- Старые сохранения ----------
+
+// Сесней раньше писался латиницей как «sensei»: шаг map-sensei, узлы sensei-hub, sensei-uplink.
+// Переименовываем только наши id (шаг и откреплённые карточки), ввод игрока не трогаем.
+const OLD_NAME = 'sensei';
+const isOld = (id) => String(id).includes(OLD_NAME);
+const rename = (id) => String(id).replaceAll(OLD_NAME, 'sesnei');
+
+export function migrateSave() {
+  const { step, cards } = loadState();
+  const patch = {};
+  if (typeof step === 'string' && isOld(step)) patch.step = rename(step);
+  if (Array.isArray(cards) && cards.some((card) => isOld(card.id))) {
+    patch.cards = cards.map((card) => ({ ...card, id: rename(card.id) }));
+  }
+  if (Object.keys(patch).length) saveState(patch);
+}
+
 // Стирает прогресс, но не настройки (звук)
 export function clearProgress() {
   try {

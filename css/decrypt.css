@@ -1,0 +1,137 @@
+/* Дешифратор (js/modules/decrypt.js): зона загрузки, файлы, вывод анализа, ключ */
+
+.window-body.is-decrypt { display: flex; align-items: flex-start; gap: 24px; }
+.window-body.is-decrypt > .card { flex: none; }
+
+.dc {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+  gap: 24px;
+  align-self: stretch;
+  min-width: 0;
+}
+
+/* ---------- Слева: загрузка и файлы ---------- */
+.dc-side { display: flex; flex-direction: column; min-width: 0; }
+
+.dc-drop {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 22px 16px 16px;
+  background: var(--window);
+  border: 1.5px dashed var(--line);
+  border-radius: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  transition: border-color calc(.15s * var(--time)), background-color calc(.15s * var(--time));
+}
+.dc-drop-icon { width: 24px; height: 24px; fill: none; stroke: var(--dim); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+body.is-dragging-file .dc-drop { border-color: rgb(124 224 195 / .6); }
+.dc-drop.is-drop-over { background: rgb(124 224 195 / .08); border-color: var(--accent); border-style: solid; }
+.dc-pick {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.dc-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dc-drop-note { min-height: 18px; color: var(--warn); font-size: 12px; }
+
+.dc-picker {
+  position: absolute;
+  top: calc(100% - 6px);
+  left: 12px;
+  right: 12px;
+  z-index: 2;
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 12px 30px rgb(0 0 0 / .45);
+  text-align: left;
+}
+.dc-picker-item {
+  display: grid;
+  padding: 7px 10px;
+  background: none;
+  border: 0;
+  border-radius: 7px;
+  text-align: left;
+  cursor: pointer;
+}
+.dc-picker-item:hover { background: rgb(255 255 255 / .05); }
+.dc-picker-empty { padding: 8px 10px; color: var(--dim); font-size: 12px; }
+
+.dc-label { margin: 18px 0 8px; color: var(--text-2); font-size: 13px; font-weight: 500; }
+.dc-files { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.dc-files-empty { color: var(--dim); font-size: 12px; }
+.dc-file {
+  display: grid;
+  width: 100%;
+  padding: 9px 12px;
+  background: var(--window);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color calc(.15s * var(--time));
+}
+.dc-file:hover { border-color: var(--line); }
+.dc-file.is-active { border-color: var(--accent); }
+.dc-file-name { font: 400 13px var(--mono); }
+.dc-file-note { color: var(--dim); font-size: 11.5px; }
+.dc-analyze { width: 100%; height: 42px; margin-top: 14px; }
+.dc-analyze:disabled { border-color: var(--border); color: var(--dim); }
+
+/* ---------- Справа: вывод ---------- */
+.dc-out {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 360px;
+  padding: 16px 18px;
+  background: var(--window);
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+}
+.dc-out-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 12px; color: var(--muted); font: 400 12px var(--mono); }
+.dc-out-file { color: var(--text-2); }
+.dc-log {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font: 400 12px/20px var(--mono);
+}
+.dc-log li { animation: run-line calc(.2s * var(--time)) ease-out; }
+.dc-log .decrypt { white-space: pre-wrap; }
+.dc-empty { color: var(--dim); }
+
+.dc-rows {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 18px;
+  margin: 18px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font: 400 13px var(--mono);
+}
+.dc-rows dt { color: var(--muted); }
+.dc-rows dd { margin: 0; color: var(--text); }
+.dc-rows dd.is-danger { color: var(--danger); }
+
+.dc-key { margin-top: 20px; }
+.dc-key .field-label { font-size: 13px; }
+.dc-key-row { display: flex; gap: 10px; }
+.dc-key-row .input { flex: 1; max-width: 300px; height: 40px; letter-spacing: .06em; }
+.dc-key-row .btn { height: 40px; }

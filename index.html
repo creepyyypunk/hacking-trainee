@@ -19,6 +19,8 @@
   <link rel="stylesheet" href="css/run.css">
   <link rel="stylesheet" href="css/builder.css">
   <link rel="stylesheet" href="css/scout.css">
+  <link rel="stylesheet" href="css/remote.css">
+  <link rel="stylesheet" href="css/decrypt.css">
   <link rel="stylesheet" href="css/sandy.css">
 </head>
 <body>
@@ -69,7 +71,11 @@
       <header class="topbar">
         <span class="app-title" id="app-title"></span>
         <nav class="tabs" id="tabs"></nav>
-        <span class="player" id="player-ip"></span>
+        <div class="topbar-right">
+          <!-- Свёрнутый удалённый стол (глава 2): клик — развернуть -->
+          <button class="remote-pill" id="remote-pill" type="button" hidden></button>
+          <span class="player" id="player-ip"></span>
+        </div>
       </header>
       <main class="workspace dot-grid" id="workspace">
         <p class="workspace-empty" id="workspace-empty">ВЫБЕРИ РАЗДЕЛ</p>
@@ -104,11 +110,6 @@
         <div class="sandy-choices" id="sandy-choices"></div>
       </div>
     </div>
-  </section>
-
-  <!-- Глава 2: пока заглушка -->
-  <section class="screen dot-grid remote" id="screen-remote" hidden>
-    <p class="status-breath">подключение к удалённому рабочему столу…</p>
   </section>
 
   <!-- Заглушка для телефонов -->

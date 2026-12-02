@@ -13,7 +13,10 @@ export function clampToScreen(pos, size, margin = 8) {
 }
 
 // handle — за что тащим; getPos() → {x, y}; setPos(pos) двигает; onEnd(pos) — отпустили.
-export function makeDraggable(handle, { getPos, getSize, setPos, onStart, onEnd }) {
+// clamp(pos, size) — где можно стоять; по умолчанию — в пределах экрана (окна стола — в пределах стола)
+export function makeDraggable(handle, {
+  getPos, getSize, setPos, onStart, onEnd, clamp = clampToScreen,
+}) {
   let start = null;
   let dragged = false;
 
@@ -35,7 +38,7 @@ export function makeDraggable(handle, { getPos, getSize, setPos, onStart, onEnd 
       handle.classList.add('is-dragging');
       onStart?.();
     }
-    setPos(clampToScreen({ x: start.x + dx, y: start.y + dy }, getSize()));
+    setPos(clamp({ x: start.x + dx, y: start.y + dy }, getSize()));
   });
 
   function finish() {

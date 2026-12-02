@@ -9,6 +9,7 @@
 //   mode: 'free' — реплики ничего не блокируют; 'script' — ТОЛЬКО экскурсия и вербовка этапа 2
 //   anchor, placement — где Сэнди стоит на этом шаге; нет — «дома», куда её поставил игрок
 //   layer — на каком слое карты идёт шаг: игрок ушёл на другой — клик по Сэнди зовёт обратно (map:astray:*)
+//   remote — шаг идёт на столе сеснея: стол свёрнут или отключён — клик по Сэнди зовёт назад (remote:astray:*)
 //   shortcuts — { событие: id шага }: обрывает шаг и ведёт сразу на указанный, мимо промежуточных
 //   onAvatarClick({ comment, compute, emit, isSaying }) — вместо objective
 //   intro — шаг до появления Сэнди; aside — вне прохода по порядку («welcome back»)
@@ -19,7 +20,9 @@
 //   anchor  — 'center' или селектор элемента; без anchor Сэнди остаётся на месте
 //   teleport — к anchor только телепортом, даже если он рядом
 
-import { CHIMERA_PARTS, CHIMERA_SAMPLE, TARGET } from './data/builder.js';
+import {
+  BRUTE_SAMPLE, CHIMERA_PARTS, CHIMERA_SAMPLE, TARGET,
+} from './data/builder.js';
 import { loadState } from './store.js';
 
 // Реплика экскурсии про вкладку: подсветить её и встать под ней
@@ -44,14 +47,34 @@ const AT_RUN = spot('.chimera-side', 'bottom'); // под ходом сборк�
 const atAction = (action, placement) => spot(`.card[data-card="node:station"] [data-action="${action}"]`, placement);
 const atSection = (id) => spot(`.builder-item[data-section="${id}"]`, 'right');
 
+// Глава 2. Стол свёрнут — Сэнди у плашки в шапке, развёрнут — у цели на столе (видна только одна из них)
+const AT_PILL = spot('#remote-pill', 'bottom');
+const viaPill = (selector) => spot(`#remote-pill, ${selector}`, 'bottom');
+const atApp = (id) => viaPill(`#rd-app-${id}`);
+const atWin = (id, placement) => spot(`.rw[data-app="${id}"]`, placement);
+const AT_LOCKED_ROW = spot('.fx-item[data-kind="locked"]', 'bottom');
+// «Сканировать» у папки или в её окне; не видно ни того, ни другого — сама красная папка в боковой панели
+const AT_REMOTE_SCAN = viaPill('.fx-item [data-action="scan"], .rw[data-app="locked"] [data-action="scan"], .fx-side-item.is-locked');
+const AT_DUMP = spot('.fx-banner [data-action="send"]', 'right'); // не на строке header.dump: её тащат мышью
+const AT_BRUTE_RUN = spot('.brute-side', 'bottom');
+const AT_THREADS = spot('.brute-threads', 'bottom');
+const AT_DICTS = spot('.brute-dicts', 'top');
+const AT_STOP = spot('.brute-stop:not([hidden]), .brute-live', 'bottom');
+const AT_ANALYZE = spot('#decrypt-analyze', 'right');
+const AT_KEY = spot('.dc-key', 'bottom');
+const AT_NOTES = spot('.np-list', 'left');
+const AT_NOTE_PAGE = spot('.np-page', 'top');
+
 // ---------- Состояния для setup ----------
 // state: {
-//   screen: 'login'|'desktop'|'remote',
+//   screen: 'login'|'desktop',
 //   sandy: true — Сэнди на экране,
 //   tabs: { locked: 'all'|[id…], open: id|null },   нет поля — не трогать
 //   map: { layer, open, scans, denied, cracked, select, station, exploit, build, attack },   смысл полей — modules/map.js
 //   scout: { status, open, fields, tried },         окно «Разведчик»; смысл — modules/scout.js
-//   builder: { section, chimera, build },           смысл — modules/builder-core.js
+//   builder: { section, chimera, build, brute, bruteForm, bruteTried, bruteHint },  смысл — modules/builder-core.js
+//   remote: { open, view, windows, folder, note, photo, scan, telegram },  стол сеснея; смысл — modules/remote/core.js
+//   decrypt: { files, selected, analyzed, running },  дешифратор; смысл — modules/decrypt.js
 //   cards: [{ id, x, y }],                          откреплённые карточки; нет поля — не трогать
 //   hintsShown: 0,                                  показать заново «клик — дальше» (только при прыжке)
 // }
@@ -98,13 +121,13 @@ const inGme = (scan) => onMap({ layer: 'gme', open: ['local', 'gme'], scans: { g
 const inNode = (scan, map) => onMap({
   layer: 'node', open: ['local', 'gme', 'node'], scans: { gme: 'done', node: scan }, ...map,
 });
-const inSensei = (map) => onMap({
-  layer: 'sensei', open: ['local', 'gme', 'node', 'sensei'], scans: { gme: 'done', node: 'done' },
+const inSesnei = (map) => onMap({
+  layer: 'sesnei', open: ['local', 'gme', 'node', 'sesnei'], scans: { gme: 'done', node: 'done' },
   denied: true, cracked: true, ...map,
 });
 
 // Сеть сеснея, карточка станции открыта
-const atStation = (station, map) => inSensei({ select: 'station', station, ...map });
+const atStation = (station, map) => inSesnei({ select: 'station', station, ...map });
 
 // Верно заполненный Разведчик
 const SCOUT_FIELDS = { ip: TARGET.ip, port: TARGET.port };
@@ -276,7 +299,7 @@ const READY = {
 };
 
 const START_WITH_STATION = {
-  layer: 'sensei',
+  layer: 'sesnei',
   objective: ['Тыкай в доксер-станцию.', 'Станция, малышка. Телефон потом.'],
   ...atNode('station', 'bottom'),
   waitFor: 'map:open:station',
@@ -431,7 +454,7 @@ const chapter1A = chapter('Глава 1A · сетевая карта', [
     layer: 'node',
     objective: ['Жми „Перейти“. Дверь я вынесла.', 'Заходи давай, пока не очухался.'],
     setup: inNode('done', {
-      open: ['local', 'gme', 'node', 'sensei'], denied: true, cracked: true, select: 'hidden',
+      open: ['local', 'gme', 'node', 'sesnei'], denied: true, cracked: true, select: 'hidden',
     }),
     ...atCard('hidden', 'top'),
     lines: [{
@@ -442,20 +465,20 @@ const chapter1A = chapter('Глава 1A · сетевая карта', [
         'Всё, рассыпался твой щит, сесней. Жми „Перейти“, Бульбик.',
       ],
     }],
-    waitFor: 'map:layer:sensei',
+    waitFor: 'map:layer:sesnei',
   },
   // 7. Сеть сеснея
   {
-    id: 'map-sensei',
+    id: 'map-sesnei',
     mode: 'free',
     ...START_WITH_STATION,
-    setup: inSensei(),
+    setup: inSesnei(),
     lines: [{ emotion: 'sly', text: 'Вот он, голубчик. Начнём со станции.' }],
   },
   // …и она же, когда игрок вернулся на прошлые слои
-  { id: 'back-local', mode: 'free', jumpOnly: true, ...START_WITH_STATION, setup: inSensei({ layer: 'local' }) },
-  { id: 'back-gme', mode: 'free', jumpOnly: true, ...START_WITH_STATION, setup: inSensei({ layer: 'gme' }) },
-  { id: 'back-node', mode: 'free', jumpOnly: true, ...START_WITH_STATION, setup: inSensei({ layer: 'node' }) },
+  { id: 'back-local', mode: 'free', jumpOnly: true, ...START_WITH_STATION, setup: inSesnei({ layer: 'local' }) },
+  { id: 'back-gme', mode: 'free', jumpOnly: true, ...START_WITH_STATION, setup: inSesnei({ layer: 'gme' }) },
+  { id: 'back-node', mode: 'free', jumpOnly: true, ...START_WITH_STATION, setup: inSesnei({ layer: 'node' }) },
 ]);
 
 const FILL_SCOUT = {
@@ -477,7 +500,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
   {
     id: 'map-station',
     mode: 'free',
-    layer: 'sensei',
+    layer: 'sesnei',
     objective: ['Жми „Взломать“ на станции. Посмотрим, чё как.', 'Станция, кнопка „Взломать“. Не стесняйся.'],
     setup: atStation('blocked'),
     ...atCard('station', 'right'),
@@ -488,7 +511,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
   {
     id: 'station-exploit',
     mode: 'free',
-    layer: 'sensei',
+    layer: 'sesnei',
     objective: ['Пусто тут. Сначала разведка.', 'Нечем пока ломать. Сперва разведаем.'],
     setup: atStation('blocked', { exploit: true }),
     ...AT_EXPLOIT,
@@ -516,7 +539,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
   {
     id: 'station-recon',
     mode: 'free',
-    layer: 'sensei',
+    layer: 'sesnei',
     objective: ['Жми „Разведать“ в карточке станции.', '„Разведать“, Бульбик. Я прям рядом с ней.'],
     setup: atStation('blocked'),
     ...atAction('recon', 'right'),
@@ -526,7 +549,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
   {
     id: 'scout-build',
     mode: 'free',
-    layer: 'sensei',
+    layer: 'sesnei',
     objective: [
       'Айпи — из карточки станции. Порт — наугад, какой-то да сработает.',
       'Заполняй и отправляй. С портом тыкай подряд, он один живой.',
@@ -540,7 +563,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
   {
     id: 'scout-4-misses',
     mode: 'free',
-    layer: 'sensei',
+    layer: 'sesnei',
     jumpOnly: true,
     objective: ['Добивай порты, малышка. Немного осталось.', 'Ещё порт, ещё попытка. Мы его дожмём.'],
     setup: inScout([22, 80, 443, 445]),
@@ -564,7 +587,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
   {
     id: 'station-look',
     mode: 'free',
-    layer: 'sensei',
+    layer: 'sesnei',
     objective: ['Глянь конфиг станции — и открепи, пригодится.', 'Ткни в станцию, малышка. Там всё его грязное бельё.'],
     setup: scouted('scouted'),
     ...atCard('station', 'right'),
@@ -582,7 +605,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
   {
     id: 'station-config',
     mode: 'free',
-    layer: 'sensei',
+    layer: 'sesnei',
     objective: ['Дуй в конструктор за Химерой.', 'Конструктор, раздел „Химера“. Время большой игрушки.'],
     setup(state) {
       scouted('revealed')(state);
@@ -658,7 +681,7 @@ const chapter1C = chapter('Глава 1C · Химера', [
   {
     id: 'chimera-ready',
     mode: 'free',
-    layer: 'sensei',
+    layer: 'sesnei',
     objective: ['На карту — и жми „Взломать“.', 'Карта, станция, „Взломать“. Три клика до счастья.'],
     setup: (state) => inBuilder(chimera('done', true), { build: myBuild() })(state),
     ...AT_MAP_TAB,
@@ -697,7 +720,7 @@ const chapter1C = chapter('Глава 1C · Химера', [
   {
     id: 'station-open',
     mode: 'free',
-    layer: 'sensei',
+    layer: 'sesnei',
     objective: ['Жми „Войти“. Мы внутри!', '„Войти“, малышка. Чего ждём?'],
     setup: armed('open'),
     ...atAction('enter', 'right'),
@@ -717,22 +740,371 @@ const chapter1C = chapter('Глава 1C · Химера', [
   },
 ]);
 
-const chapter2 = chapter('Глава 2 · заглушка', [
-  // TODO: глава 2 — удалённый рабочий стол
+// ---------- Глава 2: стол сеснея ----------
+
+// Стол подключён: станция взломана, Химера собрана. tab — открытая вкладка мастертула (тогда стол свёрнут);
+// remote, builder, decrypt — правки поверх исходного
+const onRemote = ({
+  tab = null, remote, builder, decrypt,
+} = {}) => (state) => {
+  armed('open')(state);
+  state.tabs.open = tab;
+  Object.assign(state.remote, {
+    open: true,
+    view: tab ? 'mini' : 'full',
+    windows: [],
+    folder: 'root',
+    note: null,
+    photo: null,
+    scan: 'off',
+    telegram: false,
+    ...remote,
+  });
+  Object.assign(state.builder, builder);
+  Object.assign(state.decrypt, decrypt);
+};
+
+// Что уже случилось к этому шагу
+const LOCK_SEEN = { windows: ['explorer', 'locked'] };            // видела «Папка зашифрована»
+// Брутфорс открыт. tried — испробованные словари, hint — Сэнди уже советовала потоки.
+// form — введённое; нет — не трогать (при обычном проходе там то, что ввёл игрок)
+const brute = (status, { form, tried = [], hint = false } = {}) => ({
+  section: 'brute', brute: status, bruteTried: tried, bruteHint: hint, ...(form && { bruteForm: form }),
+});
+const BRUTE_FAILED = brute('done', { tried: ['rockyou', 'sesnei', 'all'], hint: true });
+const GOT_DUMP = { windows: ['explorer'], scan: 'done', folder: 'downloads' }; // header.dump в «Загрузках»
+const LOADED = { files: ['header'], selected: 'header', analyzed: [] };
+const ANALYZED = { ...LOADED, analyzed: ['header'] };
+const IN_NOTEPAD = { ...GOT_DUMP, windows: ['explorer', 'notepad'] };
+
+const AT_EXPLORER = atApp('explorer');
+const AT_NOTEPAD = atApp('notepad');
+const AT_TELEGRAM = atApp('telegram');
+
+const FILL_BRUTE = [
+  'Цель, словарь, потоки — и жми „Запустить“.',
+  'Пробуй словари по очереди. Какой-нибудь да возьмёт.',
+  'Заполняй, малышка. Потоки не жалей — не наш комп.',
+];
+
+const chapter2 = chapter('Глава 2 · стол сеснея', [
+  // 1. «Войти» → стол включается
   {
     id: 'remote-connect',
     mode: 'free',
-    objective: 'Подключаемся, секунду.',
-    setup(state) {
-      armed('open')(state);
-      state.screen = 'remote';
-      state.sandy = false;
-      state.tabs.open = null;
-    },
+    objective: 'Подключаюсь, секунду.',
+    setup: onRemote(),
+    onEnter: play('remote:play:connect'),
+    waitFor: 'remote:connected',
+  },
+  {
+    id: 'remote-desk',
+    mode: 'free',
+    remote: true,
+    objective: ['Открывай проводник — папочка внизу.', 'Проводник, малышка. Иконка с папкой на панели.'],
+    setup: onRemote(),
+    ...AT_EXPLORER,
+    lines: [{
+      emotion: 'sly',
+      ...AT_EXPLORER,
+      text: [
+        'Ну что, глянем его грязные секретики?',
+        'Мы у него дома, Бульбик. Ну что, глянем его грязные секретики?',
+        'Ну что, глянем его грязные секретики? Начнём с проводника.',
+      ],
+    }],
+    waitFor: 'remote:open:explorer',
+  },
+  // 2. Проводник: ищем, что он прячет
+  {
+    id: 'explorer-open',
+    mode: 'free',
+    remote: true,
+    objective: [
+      'Пошарь по папкам. Что-то он тут прячет.',
+      'Ищи то, что выглядит подозрительно. Красное, например.',
+      'Копайся, малышка. Мутное и красное — наш клиент.',
+    ],
+    setup: onRemote({ remote: { windows: ['explorer'] } }),
+    lines: [{
+      emotion: 'normal',
+      text: [
+        'Порыщи по папкам, малышка. Что-то он тут точно прячет.',
+        'Ну и бардак. Копайся — что-то тут явно не так.',
+        'Смотри всё. Сесней параноик, он точно что-то спрятал.',
+      ],
+    }],
+    waitFor: 'remote:open:locked',
+  },
+  {
+    id: 'folder-locked',
+    mode: 'free',
+    objective: ['Конструктор, раздел „Брутфорс“. Ломаем.', 'Дуй в конструктор, малышка. Брутфорс там.'],
+    setup: onRemote({ remote: LOCK_SEEN, builder: { brute: 'ready' } }),
+    ...atWin('locked', 'right'),
+    lines: [
+      {
+        emotion: 'angry',
+        ...atWin('locked', 'right'),
+        text: ['Зашифровал, жук.', 'Зашифровал, жук! Ещё и замок нацепил.', 'Ах ты ж... Зашифровал, жук.'],
+      },
+      {
+        emotion: 'sly',
+        ...AT_BUILDER_TAB,
+        text: [
+          'Ща сломаем — в конструкторе есть брутфорс.',
+          'Ничего. Ща сломаем — в конструкторе есть брутфорс.',
+          'Ща сломаем, малышка. Брутфорс в конструкторе, жми.',
+        ],
+      },
+    ],
+    waitFor: 'tab:open:builder',
+  },
+  // 3. Брутфорс
+  {
+    id: 'brute-open',
+    mode: 'free',
+    objective: ['Раздел „Брутфорс“, слева.', 'Жми „Брутфорс“, малышка.'],
+    setup: onRemote({ tab: 'builder', remote: LOCK_SEEN, builder: { brute: 'ready' } }),
+    ...atSection('brute'),
+    lines: [{
+      emotion: 'sly',
+      ...atSection('brute'),
+      text: ['Вот он, „Брутфорс“. Жми.', 'Брутфорс — тут. Открывай, малышка.'],
+    }],
+    waitFor: 'builder:open:brute',
+  },
+  {
+    id: 'brute-form',
+    mode: 'free',
+    objective: FILL_BRUTE,
+    setup: onRemote({ tab: 'builder', remote: LOCK_SEEN, builder: brute('ready') }),
+    ...AT_BRUTE_RUN,
+    lines: [{
+      emotion: 'happy',
+      text: [
+        'О, моя любимая молотилка. Выбирай словарь — и пусть перебирает.',
+        'Брутфорс: тупо, громко, надёжно. Как я люблю.',
+        'Цель, словарь, потоки. Всё как в лучших домах.',
+      ],
+    }],
+    waitFor: 'builder:brute:exhausted',
+  },
+  // Для отладчика: промежуточные состояния перебора
+  {
+    id: 'brute-filled',
+    mode: 'free',
+    jumpOnly: true,
+    objective: 'Всё заполнено. Жми „Запустить“.',
+    setup: onRemote({ tab: 'builder', remote: LOCK_SEEN, builder: brute('ready', { form: BRUTE_SAMPLE }) }),
+    ...AT_BRUTE_RUN,
+    waitFor: 'builder:brute:exhausted',
+  },
+  {
+    id: 'brute-tried-rockyou',
+    mode: 'free',
+    jumpOnly: true,
+    objective: ['rockyou пустой — бери мой словарь.', 'Мой словарь, малышка. Я его из сеснея собрала.'],
+    setup: onRemote({
+      tab: 'builder',
+      remote: LOCK_SEEN,
+      builder: brute('ready', { form: { ...BRUTE_SAMPLE, threads: 64 }, tried: ['rockyou'], hint: true }),
+    }),
+    ...AT_DICTS,
+    waitFor: 'builder:brute:exhausted',
+  },
+  {
+    id: 'brute-tried-two',
+    mode: 'free',
+    jumpOnly: true,
+    objective: ['Остался полный перебор. Жми.', 'Все комбинации, малышка. Последний шанс.'],
+    setup: onRemote({
+      tab: 'builder',
+      remote: LOCK_SEEN,
+      builder: brute('ready', { form: { ...BRUTE_SAMPLE, dict: 'sesnei', threads: 64 }, tried: ['rockyou', 'sesnei'], hint: true }),
+    }),
+    ...AT_DICTS,
+    waitFor: 'builder:brute:exhausted',
+  },
+  {
+    id: 'brute-failed',
+    mode: 'free',
+    objective: [
+      'Разверни стол сеснея и жми „Сканировать“ у красной папки.',
+      'Сканируй папку, малышка. Кнопка прямо у неё.',
+    ],
+    setup: onRemote({ tab: 'builder', remote: { ...LOCK_SEEN, scan: 'ready' }, builder: BRUTE_FAILED }),
+    ...AT_BRUTE_RUN,
+    lines: [
+      {
+        emotion: 'shock',
+        ...AT_BRUTE_RUN,
+        text: [
+          'Погоди... Перебор не берёт вообще ничего.',
+          'Стоп. Три словаря — и ноль. Перебор не берёт вообще ничего.',
+          'Погоди-погоди... Вообще ничего? Ни одного совпадения?',
+        ],
+      },
+      {
+        emotion: 'sly',
+        ...AT_REMOTE_SCAN,
+        text: [
+          'А это точно пароль? Просканируй папку.',
+          'А это точно пароль? Разверни стол и просканируй папку.',
+          'Чую подвох. А это точно пароль? Сканируй папку, малышка.',
+        ],
+      },
+    ],
+    waitFor: 'remote:scan:locked',
+  },
+  // 4. Скан папки → header.dump
+  {
+    id: 'folder-scan',
+    mode: 'free',
+    remote: true,
+    objective: 'Сканирую. Секундочку.',
+    setup: onRemote({ remote: { ...LOCK_SEEN, scan: 'running' }, builder: BRUTE_FAILED }),
+    ...AT_LOCKED_ROW,
+    onEnter: play('remote:play:scan'),
+    waitFor: 'remote:scan:done',
+  },
+  {
+    id: 'dump-ready',
+    mode: 'free',
+    remote: true,
+    objective: [
+      'Тащи header.dump на вкладку „Дешифратор“. Или жми кнопку.',
+      'Заголовок — в дешифратор. Мышкой на вкладку или кнопкой.',
+    ],
+    setup: onRemote({ remote: GOT_DUMP, builder: BRUTE_FAILED }),
+    ...AT_DUMP,
+    lines: [{
+      emotion: 'happy',
+      ...AT_DUMP,
+      text: [
+        'Есть! Это заголовок папки. Тащи его в дешифратор — прямо мышкой на вкладку.',
+        'Вот он, голубчик. Перетащи на „Дешифратор“ или жми кнопку.',
+        'Достали заголовок! Теперь в дешифратор его, малышка.',
+      ],
+    }],
+    waitFor: 'decrypt:add:header',
+  },
+  // 5. Дешифратор
+  {
+    id: 'decrypt-ready',
+    mode: 'free',
+    objective: ['Жми „Анализ“.', '„Анализ“, малышка. Глянем, что за зверь.'],
+    setup: onRemote({ tab: 'decrypt', remote: GOT_DUMP, builder: BRUTE_FAILED, decrypt: LOADED }),
+    ...AT_ANALYZE,
+    lines: [{
+      emotion: 'sly',
+      ...AT_ANALYZE,
+      text: [
+        'Загрузили. Жми „Анализ“ — посмотрим, чем он это закрыл.',
+        'Ну-ка, что там за замок. Жми „Анализ“.',
+      ],
+    }],
+    waitFor: 'decrypt:analyze',
+  },
+  {
+    id: 'decrypt-analyze',
+    mode: 'free',
+    objective: 'Анализирую. Не дыши.',
+    setup: onRemote({
+      tab: 'decrypt', remote: GOT_DUMP, builder: BRUTE_FAILED, decrypt: { ...LOADED, running: true },
+    }),
+    ...AT_ANALYZE,
+    onEnter: play('decrypt:play:analyze'),
+    waitFor: 'decrypt:done',
+  },
+  {
+    id: 'decrypt-key',
+    mode: 'free',
+    objective: ['Ключ где-то в блокноте. Разверни стол — и в блокнот.', 'Блокнот сеснея, малышка. Ищем ключ.'],
+    setup: onRemote({ tab: 'decrypt', remote: GOT_DUMP, builder: BRUTE_FAILED, decrypt: ANALYZED }),
+    ...AT_KEY,
+    lines: [
+      {
+        emotion: 'normal',
+        ...AT_KEY,
+        text: [
+          'Нужен ключ. Сесней его где-то хранит — пошарь в блокноте.',
+          'AES и ключ. Сесней его где-то хранит — пошарь в блокноте.',
+          'Без ключа никак. Сесней его где-то хранит — пошарь в блокноте, малышка.',
+        ],
+      },
+      { emotion: 'sly', ...AT_NOTEPAD, text: 'Блокнот — на панели задач у него на столе.' },
+    ],
+    waitFor: 'remote:open:notepad',
+  },
+  // 6. Блокнот
+  {
+    id: 'notepad-open',
+    mode: 'free',
+    remote: true,
+    objective: ['Читай заметки. Где-то тут ключ.', 'Листай заметки, малышка. Все.'],
+    setup: onRemote({ remote: IN_NOTEPAD, builder: BRUTE_FAILED, decrypt: ANALYZED }),
+    ...AT_NOTES,
+    lines: [{
+      emotion: 'sly',
+      ...AT_NOTES,
+      text: [
+        'Ну-с, что у нас тут. Читай всё, малышка.',
+        'Заметочки сеснея. Ох, сейчас начнётся.',
+        'Листай. Он точно где-то проговорился.',
+      ],
+    }],
+    waitFor: 'remote:note:gift',
+  },
+  {
+    id: 'gift-note',
+    mode: 'free',
+    remote: true,
+    objective: 'Подарок... Давай в телегу, там поищем.',
+    setup: onRemote({ remote: { ...IN_NOTEPAD, note: 'gift' }, builder: BRUTE_FAILED, decrypt: ANALYZED }),
+    ...AT_NOTE_PAGE,
+    lines: [
+      { emotion: 'shock', ...AT_NOTE_PAGE, text: 'Стоп, подарок?.. Данные потёрты.' },
+      { emotion: 'sly', text: 'Ключа тут нет, но, может, в телеге что-то найдём.' },
+    ],
+    onDone: play('chapter2:done'),
   },
 ]);
 
-export const story = [...intro, ...tour, ...chapter1A, ...chapter1B, ...chapter1C, ...chapter2];
+// TODO: глава 3 — Телеграм, переписки, атака девочек, снос, докс, геранька
+const chapter3 = chapter('Глава 3 · заглушка', [
+  {
+    id: 'telegram-wait',
+    mode: 'free',
+    remote: true,
+    objective: ['Телега на панели задач — жми.', 'Иконка с самолётиком, малышка.'],
+    setup: onRemote({
+      remote: { ...IN_NOTEPAD, note: 'gift', telegram: true }, builder: BRUTE_FAILED, decrypt: ANALYZED,
+    }),
+    ...AT_TELEGRAM,
+    lines: [{
+      emotion: 'happy',
+      ...AT_TELEGRAM,
+      text: ['Телега ожила! Жми, малышка.', 'Во, телега проснулась. Заглянем?'],
+    }],
+    waitFor: 'remote:open:telegram',
+  },
+  {
+    id: 'telegram-login',
+    mode: 'free',
+    remote: true,
+    objective: 'Тут дальше глава 3. Сесней ещё дописывает, тсс.', // TODO(автор)
+    setup: onRemote({
+      remote: { ...IN_NOTEPAD, windows: [...IN_NOTEPAD.windows, 'telegram'], note: 'gift', telegram: true },
+      builder: BRUTE_FAILED,
+      decrypt: ANALYZED,
+    }),
+    ...atWin('telegram', 'right'),
+    waitFor: 'chapter3:start', // TODO: глава 3
+  },
+]);
+
+export const story = [...intro, ...tour, ...chapter1A, ...chapter1B, ...chapter1C, ...chapter2, ...chapter3];
 
 // Шаги, на которых нужна разведка / Химера
 const RECON_STEPS = ['station-exploit', 'station-recon', 'scout-build', 'scout-4-misses'];
@@ -760,6 +1132,22 @@ const TOO_WEAK = {
   ],
 };
 
+// Глава 2: открыла не тот раздел, когда нужен Брутфорс
+const NOT_BRUTE = {
+  step: 'brute-open',
+  emotion: 'normal',
+  ...atSection('brute'),
+  text: [
+    'Не то, малышка. Нам „Брутфорс“.',
+    'Брутфорс, Бульбик. Чуть ниже.',
+    'Мимо. Жми „Брутфорс“, вот он.',
+  ],
+};
+
+// Глава 2: шаги после встречи с зашифрованной папкой
+const BEFORE_BRUTE = ['brute-open', 'brute-form', 'brute-filled', 'brute-tried-rockyou', 'brute-tried-two'];
+const AFTER_SCAN = ['dump-ready', 'decrypt-ready', 'decrypt-analyze', 'decrypt-key', 'notepad-open', 'gift-note'];
+
 // Реакции на события в режиме comment. Значение — реплика или массив (берётся случайная).
 // step — реакция только на этом шаге; без step — всегда.
 export const comments = {
@@ -773,16 +1161,28 @@ export const comments = {
       'Не-а. Сесней мне голову открутит, и тебе заодно.',
     ],
   },
-  'tab:early:*': {
-    step: 'recon',
-    emotion: 'normal',
-    text: [
-      'Рано. Сначала разведка.',
-      'Не туда, малышка. Карта, нам нужна карта.',
-      'Любопытная какая. Потом наиграешься, давай на карту.',
-      'Стоп-стоп. Сперва карта, всё остальное — десерт.',
-    ],
-  },
+  'tab:early:*': [
+    {
+      step: 'recon',
+      emotion: 'normal',
+      text: [
+        'Рано. Сначала разведка.',
+        'Не туда, малышка. Карта, нам нужна карта.',
+        'Любопытная какая. Потом наиграешься, давай на карту.',
+        'Стоп-стоп. Сперва карта, всё остальное — десерт.',
+      ],
+    },
+    {
+      step: 'folder-locked',
+      emotion: 'normal',
+      ...AT_BUILDER_TAB,
+      text: [
+        'Конструктор, малышка. Брутфорс там.',
+        'Не туда. Нам в конструктор — за брутфорсом.',
+        'Потом, потом. Сначала папку ломаем — конструктор.',
+      ],
+    },
+  ],
 
   // Клик по Сэнди не на том слое карты. {layer} — где идёт шаг
   'map:astray:*': {
@@ -887,9 +1287,11 @@ export const comments = {
   'map:recon:station': { step: ['scout-build', 'scout-4-misses'], ...FILL_SCOUT },
 
   // Не тот раздел конструктора
-  'builder:open:rootkit': [NOT_NOW, TOO_WEAK],
-  'builder:open:rat': [NOT_NOW, TOO_WEAK],
-  'builder:open:trojan': [NOT_NOW, TOO_WEAK],
+  'builder:open:rootkit': [NOT_NOW, TOO_WEAK, NOT_BRUTE],
+  'builder:open:rat': [NOT_NOW, TOO_WEAK, NOT_BRUTE],
+  'builder:open:trojan': [NOT_NOW, TOO_WEAK, NOT_BRUTE],
+  'builder:open:chimera': [NOT_NOW, NOT_BRUTE],
+  'builder:open:brute': [],
   'builder:open:*': NOT_NOW,
 
   // Разведчик: неверный порт, по числу ошибок
@@ -1019,7 +1421,261 @@ export const comments = {
       'Спалимся на раз. Бери то, что у него стоит.',
     ],
   },
+
+  // ---------- Глава 2: стол сеснея ----------
+
+  // Клик по Сэнди, когда шаг на столе, а стол свёрнут / отключён
+  'remote:astray:mini': {
+    emotion: 'normal',
+    ...AT_PILL,
+    text: [
+      'Стол сеснея свернула? Разверни — плашка вот тут.',
+      'Нам на стол сеснея, малышка. Жми плашку.',
+      'Вернись на стол — вот тут развернёшь.',
+      'Куда убежала? Стол сеснея — вот он, свёрнутый.',
+    ],
+  },
+  'remote:astray:off': {
+    emotion: 'normal',
+    ...AT_MAP_TAB,
+    text: [
+      'Отключилась от сеснея? Карта → станция → „Войти“, и мы снова там.',
+      'Нам обратно к нему на стол. Сетевая карта, станция, „Войти“.',
+      'Вернёмся через карту, малышка: доксер-станция, кнопка „Войти“.',
+    ],
+  },
+  // Отключилась от стола и вернулась
+  'remote:disconnect': {
+    emotion: 'normal',
+    ...AT_MAP_TAB,
+    text: [
+      'Отключилась? Ничего, всё на месте. Вернёмся через карту: станция → „Войти“.',
+      'Вышли тихонько. Обратно — с карты, кнопкой „Войти“ у станции.',
+      'Ушли по-английски. Захочешь назад — карта, станция, „Войти“.',
+    ],
+  },
+  'remote:reconnect': {
+    emotion: 'sly',
+    text: ['Снова у него дома. Продолжаем.', 'Мы снова тут, малышка.', 'Вернулись. Сесней и не заметил.'],
+  },
+  // «Пуск» на панели задач — он для красоты
+  'remote:start': {
+    emotion: 'sly',
+    text: [
+      'Пуск? Там ничего интересного, я уже смотрела.',
+      'Не тыкай, малышка: меню само открылось — сесней заподозрит.',
+      'Всё нужное — на панели. Пуск оставь в покое.',
+    ],
+  },
+  'remote:blocked:telegram': {
+    emotion: 'normal',
+    text: [
+      'Погоди, сначала тут разберёмся.',
+      'Телега потом. Сначала тут разберёмся.',
+      'Не-не, туда ещё рано. Тут сперва разберёмся.',
+      'Терпение, малышка. До телеги доберёмся.',
+    ],
+  },
+
+  // Проводник
+  'remote:game:*': {
+    emotion: 'sly',
+    text: [
+      'Не время играть, малышка.',
+      'Поиграешь потом. Сейчас мы тут по делу.',
+      'Не время играть, малышка. Хотя в Винкс я бы зарубилась.',
+      'Ага, щас. Запустишь — и я тебя час не увижу.',
+    ],
+  },
+  'remote:cache:*': {
+    emotion: 'sly',
+    text: [
+      'Кэш телеги... запомни, вдруг пригодится.',
+      'Ого, кэш телеги. Запомни, где лежит, — вдруг пригодится.',
+      'tdata, кэш... Пока не трогаем, но запомни.',
+    ],
+  },
+  'remote:image:*': {
+    emotion: 'happy',
+    text: [
+      'Фоточки! Потом посмотрим вместе, ладно?',
+      'Ой, а сесней, оказывается, фотографирует.',
+      'Мило. Но мы тут не за этим, малышка.',
+    ],
+  },
+  'remote:video:tutorial': { emotion: 'sly', text: 'Хакер за пять минут? Я училась целых пять. Часов.' },
+  'remote:video:cat': { emotion: 'shock', text: 'Десять часов кота. Вот чем он занят, пока мы страдаем.' },
+  'remote:video:*': {
+    emotion: 'normal',
+    text: ['Видосы потом, сейчас некогда.', 'Попкорн не взяли. Потом посмотрим.', 'Не отвлекайся, малышка.'],
+  },
+  'remote:download:paranoia': { emotion: 'sly', text: 'Не помогло, судя по всему.' },
+  'remote:download:hide': { emotion: 'shock', text: 'Так вот где он этому научился!' },
+  'remote:download:installer': { emotion: 'angry', text: '„Не вирус, честно“. Классика. Не трогай!' },
+  'remote:download:*': {
+    emotion: 'normal',
+    text: [
+      'Сесней, ну и помойка у тебя в загрузках.',
+      'Хлам, хлам и ещё раз хлам.',
+      'Ничего полезного. Копай дальше.',
+    ],
+  },
+  'remote:doc:todo': { emotion: 'sly', text: '„Спрятать папку получше“? Поздно, мы уже тут.' },
+  'remote:doc:passwords': { emotion: 'sly', text: 'Хоть тут не дурак. Почти.' },
+  'remote:doc:wifi': { emotion: 'happy', text: 'Блокнот на рабочем столе... Сесней, ты гений.' },
+  'remote:doc:*': { emotion: 'normal', text: ['Читай, читай. Вдруг проговорился.', 'Ничего такого. Дальше.'] },
+  'remote:dump:header': {
+    emotion: 'normal',
+    text: [
+      'Тащи его мышкой на вкладку „Дешифратор“. Или жми кнопку сверху.',
+      'Его — в дешифратор. Перетащи на вкладку, малышка.',
+      'Это заголовок папки. Дешифратору он понравится.',
+    ],
+  },
+  // Зашифрованная папка ещё раз (в первый раз отвечает шаг folder-locked)
+  'remote:open:locked': [
+    {
+      step: BEFORE_BRUTE,
+      emotion: 'normal',
+      text: ['Брутфорс в конструкторе, малышка. Там и сломаем.', 'Сама не откроется. Конструктор, брутфорс.'],
+    },
+    {
+      step: 'brute-failed',
+      emotion: 'sly',
+      ...AT_REMOTE_SCAN,
+      text: ['Жми „Сканировать“, малышка.', 'Не пароль, говорю ж. Сканируй.', '„Сканировать“ — вот она.'],
+    },
+    {
+      step: AFTER_SCAN,
+      emotion: 'normal',
+      text: ['Без ключа не откроется.', 'Заперто. Ключ ищем, Бульбик.', 'Нужен ключ, малышка. Не дёргай.'],
+    },
+  ],
+
+  // Блокнот
+  'remote:note:keys': {
+    emotion: 'sly',
+    text: [
+      '„Ключи“. Серьёзно? Ну попробуй, вбей в дешифратор.',
+      'Заметка „ключи“... Сесней, ну ты и... Попробуй, малышка.',
+      'Целая заметка ключей. Подозрительно щедро. Пробуй.',
+    ],
+  },
+  'remote:note:gift': [],
+  'remote:note:*': {
+    emotion: 'normal',
+    text: ['Скукота. Дальше.', 'Ничего интересного. Листай.', 'Мило. Но ключа тут нет.'],
+  },
+
+  // Конструктор: Брутфорс
+  'builder:locked:brute': {
+    emotion: 'normal',
+    text: ['Рано.', 'Рано, малышка. Ещё не время.', 'Не-а. Брутфорс — потом.', 'Рано. Всему своё время.'],
+  },
+  // Прогон провалился, а потоков меньше 64 (один раз)
+  'builder:brute:threads': {
+    emotion: 'sly',
+    ...AT_THREADS,
+    text: [
+      'Ты чего на минималках? Выкрути потоки на всю, пусть комп сеснея попотеет.',
+      'Это что за черепашьи скорости? Потоки на максимум, малышка.',
+      'На полшишечки не ломают. Ползунок вправо до упора — и пусть его комп попотеет.',
+    ],
+  },
+  // Следующий словарь: <провалился>-<следующий>. {failed}, {next} — названия
+  'builder:brute:next:rockyou-sesnei': {
+    emotion: 'sly',
+    ...AT_DICTS,
+    text: [
+      'rockyou пустой — давай мой словарь, я его из сеснея собрала.',
+      'В rockyou его нет. Не банальный, значит. Бери мой словарь — там всё про него.',
+      'Мимо популярного. Давай мой словарь, я на него полночи угрохала.',
+    ],
+  },
+  'builder:brute:next:sesnei-all': {
+    emotion: 'shock',
+    ...AT_DICTS,
+    text: [
+      'Даже мой словарь не взял?! Ладно... остался полный перебор.',
+      'Мой словарь — и мимо?! Ну всё, сесней, сам напросился. Полный перебор.',
+      'Не может быть, я ж всё про него собрала! Ладно... остался полный перебор.',
+    ],
+  },
+  'builder:brute:next:rockyou-all': {
+    emotion: 'shock',
+    ...AT_DICTS,
+    text: [
+      'И rockyou пустой?! Ладно... остался полный перебор.',
+      'Два словаря мимо. Ну, сесней... Остался полный перебор.',
+    ],
+  },
+  'builder:brute:next:sesnei-rockyou': {
+    emotion: 'shock',
+    ...AT_DICTS,
+    text: [
+      'Мой словарь не взял?! Ну давай rockyou — вдруг он банальнее, чем кажется.',
+      'Хм, мимо. Попробуй rockyou: вдруг у него „qwerty“, ха.',
+    ],
+  },
+  'builder:brute:next:*': {
+    emotion: 'sly',
+    ...AT_DICTS,
+    text: [
+      'Полный перебор — это до пенсии. Давай „{next}“.',
+      'Ещё не пробовали „{next}“. Жми его, малышка.',
+    ],
+  },
+  // Полный перебор: Сэнди сама жмёт «Стоп»
+  'builder:brute:stop': {
+    emotion: 'angry',
+    ...AT_STOP,
+    text: [
+      'Не, ну мы так до его следующего дня рождения сидеть будем.',
+      'Три года?! Я столько не проживу. Стоп.',
+      'Стоп-стоп. Сесней успеет состариться, а мы — нет.',
+    ],
+  },
+  // Все словари уже пусты, а она запускает ещё
+  'builder:brute:again': {
+    emotion: 'normal',
+    ...AT_REMOTE_SCAN,
+    text: [
+      'Да не пароль там, говорю же. Сканируй папку.',
+      'Пусто и будет пусто. Разверни стол — и „Сканировать“.',
+      'Хватит молотить, малышка. Папку сканируем.',
+    ],
+  },
+  'builder:brute:threads:max': {
+    emotion: 'happy',
+    text: [
+      'Все ядра? Уважаю. У сеснея вентиляторы взлетят.',
+      'Шестьдесят четыре потока. Жёстко, мне нравится.',
+      'На всю катушку! Вот это по-нашему.',
+    ],
+  },
+
+  // Дешифратор: ключ
+  'decrypt:key:wrong': {
+    emotion: 'normal',
+    ...AT_KEY,
+    text: [
+      'Неверный. Наугад его не подберёшь.',
+      'Мимо. Ключ где-то лежит, ищи.',
+      'Не-а. Сесней не настолько прост.',
+      'Неверный ключ. Его надо найти, а не угадать.',
+    ],
+  },
+  'decrypt:key:fake': {
+    emotion: 'sly',
+    ...AT_KEY,
+    text: [
+      'Ты правда думала, что он хранит ключ в заметке „ключи“? Хотя... это же сесней.',
+      'Ключ из заметки „ключи“. Логично. Но нет.',
+      'Ха. Это было бы слишком просто даже для сеснея.',
+    ],
+  },
 };
+
 
 // Ошибки входа. Ступени по номеру неудачной попытки: 1–2, 3–4, 5 и дальше. {value} — что ввели
 export const loginTexts = {
@@ -1065,7 +1721,7 @@ export const mapTexts = {
     local: 'local network',
     gme: 'gme-local-node',
     node: 'local node',
-    sensei: 'sensei network',
+    sesnei: 'sesnei network',
   },
   // Как меняется заголовок слоя во время мега-проброса
   breachRoute: [
@@ -1175,5 +1831,115 @@ export const builderTexts = {
     sending: 'сборка…',
     done: '{name} готов',
     stages: ['модули', 'маскировка', 'упаковка'],
+  },
+  // Глава 2. Словари и потоки — в data/builder.js
+  brute: {
+    subtitle: 'подбор пароля к зашифрованному',
+    target: 'Цель',
+    targetOn: 'на {host}',
+    targetEmpty: 'выбери цель',
+    dict: 'Словарь',
+    dictEmpty: 'выбери словарь',
+    threads: 'Потоки',
+    send: 'Запустить',
+    stop: 'Стоп',
+    empty: '✗ пусто',
+    // Ход подбора
+    idle: 'ожидает запуска',
+    sending: 'перебор…',
+    stages: ['словарь', 'перебор', 'проверка'],
+    fail: 'Пароль не найден',
+    stopped: 'Остановлено',
+    miss: '{word} … мимо',
+    wordIdle: '— — —',
+    wordCheck: 'проверка…',
+    wordFail: 'совпадений нет',
+    wordStop: 'остановлено',
+    rate: 'паролей/сек',
+    checked: 'проверено',
+    left: 'осталось',
+    lessSecond: '< 1 с',
+  },
+};
+
+// Глава 2: удалённый стол сеснея. Файлы — data/files.js, заметки — data/notes.js
+export const remoteTexts = {
+  title: 'удалённый рабочий стол · DOXER-STATION',
+  info: 'sesnei@192.168.1.42',
+  minimize: 'Свернуть',
+  disconnect: 'Отключиться',
+  // Панель задач. TODO(автор): погода — какую хочешь
+  weather: { temp: '4°C', sky: 'Облачно' },
+  start: 'Пуск',
+  search: 'Поиск',
+  lang: 'РУС',
+  hidden: 'Показать скрытые значки',
+  pill: 'DOXER-STATION',
+  apps: {
+    explorer: 'Проводник',
+    notepad: 'Блокнот',
+    telegram: 'Telegram',
+    viewer: 'Фотографии',
+    locked: 'Папка зашифрована',
+  },
+  explorer: {
+    up: 'Вверх',
+    path: 'Адрес',
+    side: 'Папки',
+    columns: ['Имя', 'Дата изменения', 'Тип', 'Размер'],
+    count: 'элементов: {count}',
+    folderType: 'Папка с файлами',
+    empty: 'Эта папка пуста.',
+    scan: 'Сканировать',
+    scanning: 'сканирование…',
+    scanStages: ['чтение папки…', 'поиск заголовка…', 'выгрузка header.dump…'],
+    scanDone: 'header.dump сохранён в «Загрузки»',
+    banner: {
+      title: 'header.dump',
+      text: 'заголовок зашифрованной папки',
+      send: 'Отправить в дешифратор',
+      sent: 'Открыть в дешифраторе',
+      hint: 'или перетащи файл на вкладку «Дешифратор»',
+    },
+  },
+  notepad: {
+    title: 'Блокнот',
+    list: 'Заметки',
+    notes: 'заметки',
+    file: 'файл',
+    empty: 'выбери заметку слева',
+    broken: '▓▓ ДАННЫЕ УДАЛЕНЫ ▓▓',
+  },
+  locked: {
+    title: 'Папка зашифрована',
+    text: 'Эта папка зашифрована. Чтобы открыть её, введите пароль.',
+    placeholder: 'пароль',
+    open: 'Открыть',
+    note: 'владелец: sesnei',
+  },
+  viewer: { title: 'Фотографии', prev: 'Предыдущее', next: 'Следующее', placeholder: 'фото скоро будет' },
+  telegram: { title: 'Telegram', login: 'Войдите в аккаунт', phone: 'номер телефона', next: 'Далее' },
+};
+
+// Дешифратор (общий на всю игру). Файлы и результаты анализа — DECRYPT_FILES в data/files.js
+export const decryptTexts = {
+  drop: 'Перетащи файл сюда или',
+  pick: 'выбери',
+  pickEmpty: 'на станции пока нечего расшифровывать',
+  foreign: 'чужие файлы не берём — только со станции',
+  files: 'Файлы',
+  noFiles: 'пока пусто',
+  loaded: 'загружен',
+  analyzed: 'проанализирован',
+  analyze: 'Анализ',
+  output: 'Вывод',
+  idle: 'загрузи файл, чтобы начать',
+  ready: 'файл загружен · жми «Анализ»',
+  key: {
+    label: 'Ключ',
+    placeholder: 'XXXX-XXXX-XXXX-XXXX',
+    send: 'Расшифровать',
+    wrong: 'неверный ключ',
+    empty: 'впиши ключ',
   },
 };

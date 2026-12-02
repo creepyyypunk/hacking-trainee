@@ -1,6 +1,6 @@
 // Раздел «Конструктор»: окно и список разделов. Всё бутафория: «сборка» — анимация и готовые строки.
 // Что доступно по сюжету, решает сценарий — через applyState (state.builder в setup шага story.js).
-// Химера — chimera.js, общее с Разведчиком — builder-core.js.
+// Химера — chimera.js, Брутфорс — brute.js, общее с Разведчиком — builder-core.js.
 
 import { emit, on } from '../bus.js';
 import { SECTIONS } from '../data/builder.js';
@@ -9,6 +9,7 @@ import { builderTexts } from '../story.js';
 import {
   addText, getView, isBusy, resetCore, setView, state,
 } from './builder-core.js';
+import { renderBrute, resetBrute } from './brute.js';
 import { playChimera, renderChimera, resetChimera } from './chimera.js';
 
 export function initBuilder() {
@@ -19,12 +20,16 @@ export function initBuilder() {
 // ---------- Состояние ----------
 
 // Для отладчика
-export const getStatus = () => `${state.section ?? '—'} · химера ${state.chimera}`;
+export const getStatus = () => {
+  const tried = state.bruteTried.length ? ` (${state.bruteTried.join(', ')})` : '';
+  return `${state.section ?? '—'} · химера ${state.chimera} · брутфорс ${state.brute}${tried}`;
+};
 
 // Окно закрывает desktop.reset
 export function reset() {
   resetCore();
   resetChimera();
+  resetBrute();
 }
 
 // builder — правка состояния: чего в ней нет, остаётся как было
@@ -55,11 +60,13 @@ function mountBuilder({ body }) {
   function render() {
     listEl.querySelectorAll('.builder-item').forEach((el) => {
       el.classList.toggle('is-active', el.dataset.section === state.section);
+      el.classList.toggle('is-locked', isLocked(el.dataset.section));
     });
     mainEl.replaceChildren();
     mainEl.scrollTop = 0;
     view.run = null;
     if (state.section === 'chimera' && state.chimera !== 'locked') view.run = renderChimera(mainEl);
+    else if (state.section === 'brute' && state.brute !== 'locked') view.run = renderBrute(mainEl);
     else addText(mainEl, 'p', 'window-stub', state.section ? builderTexts.stub : builderTexts.empty);
     refresh();
   }
@@ -69,10 +76,11 @@ function mountBuilder({ body }) {
     listEl.inert = isBusy();
     const form = mainEl.querySelector('form');
     if (!form) return;
+    const ready = state.section === 'brute' ? state.brute !== 'locked' : state.chimera === 'ready';
     form.querySelectorAll('fieldset, [type="submit"]').forEach((el) => {
-      el.disabled = isBusy() || state.chimera !== 'ready';
+      el.disabled = isBusy() || !ready;
     });
-    form.classList.toggle('is-assembling', state.chimera === 'building');
+    form.classList.toggle('is-assembling', state.section === 'chimera' && state.chimera === 'building');
   }
 
   setView(view);
@@ -92,7 +100,14 @@ function createItem({ id, title, soon }) {
   return el;
 }
 
+// Брутфорс до главы 2 закрыт: клик — только реакция Сэнди
+const isLocked = (id) => id === 'brute' && state.brute === 'locked';
+
 function openSection(id) {
+  if (isLocked(id)) {
+    emit(`builder:locked:${id}`);
+    return;
+  }
   if (state.section !== id) {
     state.section = id;
     getView().render();

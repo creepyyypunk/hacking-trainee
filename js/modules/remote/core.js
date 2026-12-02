@@ -1,0 +1,230 @@
+// Удалённый рабочий стол: состояние и окна приложений внутри него (свои, не окна разделов мастертула).
+// Окно перетаскивается за заголовок, сворачивается, закрывается, поднимается кликом.
+// Приложение регистрирует себя: registerApp(id, { title(), icon, size(desk), render(body), dialog }).
+
+import { emit } from '../../bus.js';
+import { makeDraggable } from '../../drag.js';
+import { icon } from './icons.js';
+
+const defaults = () => ({
+  open: false,     // стол есть (после первого «Войти» на станции)
+  view: 'full',    // full — на экране, mini — свёрнут в плашку в шапке, off — отключились (вернуться — «Войти» на карте)
+  windows: [],     // открытые окна приложений: explorer, notepad, viewer, locked, telegram
+  folder: 'root',  // папка в проводнике (ключ FOLDERS в data/files.js)
+  note: null,      // что открыто в Блокноте: id заметки (data/notes.js) или doc:<id> — документ
+  photo: null,     // фото в просмотрщике
+  scan: 'off',     // скан зашифрованной папки: off (кнопки нет) | ready | running | done
+  telegram: false, // Телеграм на панели задач активен
+});
+
+export const state = defaults();
+
+const apps = new Map();
+const wins = new Map();      // id → { el, body, pos, min, max }
+const positions = new Map(); // где окно стояло: закрыли и открыли — на том же месте
+let deskEl = null;
+let onChange = null;         // панель задач перерисовывает себя
+let topZ = 0;
+let focused = null;
+let busy = false;            // идёт сцена: окна не закрыть и не свернуть
+
+export function registerApp(id, app) {
+  apps.set(id, app);
+}
+
+export function resetCore() {
+  Object.assign(state, defaults());
+  wins.clear();
+  positions.clear();
+  deskEl = null;
+  onChange = null;
+  focused = null;
+  busy = false;
+}
+
+// Стол на экране (или null — убран)
+export function setDesk(el, changed) {
+  deskEl = el;
+  onChange = changed;
+  if (!el) {
+    wins.clear();
+    focused = null;
+  }
+}
+
+export const isWinOpen = (id) => wins.has(id);
+export const isWinShown = (id) => wins.has(id) && !wins.get(id).min;
+export const isFocused = (id) => focused === id && isWinShown(id);
+export const isBusy = () => busy;
+
+// ---------- Открыть, свернуть, закрыть ----------
+
+// Открывает или разворачивает окно и поднимает его; содержимое перерисовывается.
+// silent — без события (окно открывает сцена, а не игрок)
+export function openApp(id, { silent = false } = {}) {
+  if (!state.windows.includes(id)) state.windows = [...state.windows, id];
+  if (!deskEl) return;
+  const win = wins.get(id) ?? createWin(id);
+  win.min = false;
+  win.el.hidden = false;
+  render(id);
+  focus(id);
+  if (!silent) emit(`remote:open:${id}`);
+}
+
+export function minimizeApp(id) {
+  const win = wins.get(id);
+  if (!win || busy) return;
+  win.min = true;
+  win.el.hidden = true;
+  if (focused === id) focused = null;
+  changed();
+}
+
+export function closeApp(id) {
+  if (busy) return;
+  removeWin(id);
+  state.windows = state.windows.filter((item) => item !== id);
+  changed();
+  emit(`remote:close:${id}`);
+}
+
+function removeWin(id) {
+  wins.get(id)?.el.remove();
+  wins.delete(id);
+  if (focused === id) focused = null;
+}
+
+export function focus(id) {
+  const win = wins.get(id);
+  if (!win) return;
+  topZ += 1;
+  win.el.style.zIndex = topZ;
+  focused = id;
+  for (const [other, item] of wins) item.el.classList.toggle('is-focused', other === id);
+  changed();
+}
+
+// Перерисовать содержимое (что-то изменилось по сюжету)
+export function render(id) {
+  const win = wins.get(id);
+  const app = apps.get(id);
+  if (!win || !app) return;
+  win.el.querySelector('.rw-title').textContent = app.title();
+  win.body.replaceChildren();
+  app.render(win.body);
+}
+
+export const renderAll = () => wins.forEach((win, id) => render(id));
+
+// Окна — как в состоянии: лишние закрыть, недостающие открыть (без событий)
+export function syncWindows() {
+  if (!deskEl) return;
+  for (const id of [...wins.keys()]) if (!state.windows.includes(id)) removeWin(id);
+  for (const id of state.windows) {
+    if (!wins.has(id)) createWin(id);
+    render(id);
+  }
+  const last = state.windows.at(-1);
+  if (last) focus(last);
+  else changed();
+}
+
+// На время сцены: кнопки окон недоступны
+export function setWinsBusy(next) {
+  busy = next;
+  deskEl?.querySelectorAll('.rw-btn').forEach((button) => { button.disabled = next; });
+}
+
+function changed() {
+  onChange?.();
+}
+
+// ---------- Окно ----------
+
+function createWin(id) {
+  const app = apps.get(id);
+  const el = document.createElement('section');
+  el.className = `rw ${app.dialog ? 'is-dialog' : ''}`;
+  el.dataset.app = id;
+  el.innerHTML = `
+    <header class="rw-head">
+      ${icon(app.icon, 'rw-icon')}
+      <span class="rw-title"></span>
+      ${app.dialog ? '' : `<button class="rw-btn" type="button" data-do="min" aria-label="Свернуть">${icon('minimize')}</button>`}
+      ${app.dialog ? '' : `<button class="rw-btn" type="button" data-do="max" aria-label="Развернуть">${icon('maximize')}</button>`}
+      <button class="rw-btn rw-close" type="button" data-do="close" aria-label="Закрыть">${icon('close')}</button>
+    </header>
+    <div class="rw-body"></div>`;
+  const win = { el, body: el.querySelector('.rw-body'), pos: null, min: false, max: false };
+  wins.set(id, win);
+  deskEl.append(el);
+
+  const desk = deskSize();
+  const { w, h } = app.size(desk);
+  el.style.width = `${w}px`;
+  el.style.height = `${h}px`;
+  move(win, positions.get(id) ?? defaultPos(w, h, desk));
+
+  el.addEventListener('pointerdown', () => { if (focused !== id) focus(id); });
+  el.querySelector('[data-do="close"]').addEventListener('click', () => closeApp(id));
+  el.querySelector('[data-do="min"]')?.addEventListener('click', () => minimizeApp(id));
+  el.querySelector('[data-do="max"]')?.addEventListener('click', () => toggleMax(win));
+  if (!app.dialog) {
+    el.querySelector('.rw-head').addEventListener('dblclick', (event) => {
+      if (!event.target.closest('button')) toggleMax(win);
+    });
+  }
+  el.querySelectorAll('.rw-btn').forEach((button) => { button.disabled = busy; });
+  makeDraggable(el.querySelector('.rw-head'), {
+    getPos: () => win.pos,
+    getSize: () => ({ width: el.offsetWidth, height: el.offsetHeight }),
+    setPos: (next) => move(win, next),
+    onEnd: () => positions.set(id, win.pos),
+    clamp: clampToDesk,
+  });
+  return win;
+}
+
+// Стол свёрнут — размеров у него нет: прикидываем по экрану (шапка, отступы, заголовок, панель задач)
+function deskSize() {
+  if (deskEl.clientWidth) return { w: deskEl.clientWidth, h: deskEl.clientHeight };
+  return { w: window.innerWidth - 50, h: window.innerHeight - 48 - 50 - 40 - 48 };
+}
+
+// По центру, каждое следующее — чуть ниже и правее
+function defaultPos(w, h, desk) {
+  const shift = (wins.size - 1) * 28;
+  return clampToDesk({ x: (desk.w - w) / 2 + shift, y: (desk.h - h) / 2 - 20 + shift }, { width: w, height: h });
+}
+
+// Окно целиком на столе; больше стола — прижато к левому верхнему углу
+function clampToDesk(pos, { width, height }) {
+  const { w, h } = deskSize();
+  return {
+    x: Math.max(0, Math.min(pos.x, w - width)),
+    y: Math.max(0, Math.min(pos.y, h - height)),
+  };
+}
+
+// Развёрнутое окно — на весь стол, до верхнего края панели задач (стол над ней и кончается)
+function toggleMax(win) {
+  win.max = !win.max;
+  win.el.classList.toggle('is-max', win.max);
+  const button = win.el.querySelector('[data-do="max"]');
+  button.innerHTML = icon(win.max ? 'unmaximize' : 'maximize');
+  button.setAttribute('aria-label', win.max ? 'Восстановить' : 'Развернуть');
+  if (!win.max) move(win, win.pos);
+}
+
+function move(win, next) {
+  if (win.max) return; // развёрнутое не таскается
+  win.pos = clampToDesk(next, { width: win.el.offsetWidth, height: win.el.offsetHeight });
+  win.el.style.transform = `translate(${win.pos.x}px, ${win.pos.y}px)`;
+}
+
+// Стол поменял размер (окно браузера) — окна не должны уехать за край
+export function clampWindows() {
+  if (!deskEl?.clientWidth) return;
+  for (const win of wins.values()) if (!win.min) move(win, win.pos);
+}
