@@ -1,11 +1,9 @@
-// Мелкие окна стола: «Папка зашифрована», просмотр фото. Телеграм — telegram.js.
+// Мелкие окна стола: «Папка зашифрована», «фото не открывается». Телеграм — telegram.js.
 
-import { emit } from '../../bus.js';
 import { FOLDERS, LOCKED } from '../../data/files.js';
 import { createSmear } from '../../smear.js';
-import { play } from '../../sound.js';
 import { remoteTexts } from '../../story.js';
-import { render as renderWin, state } from './core.js';
+import { closeApp, state } from './core.js';
 import { startScan } from './explorer.js';
 import { icon } from './icons.js';
 
@@ -46,48 +44,27 @@ export const lockedApp = {
   },
 };
 
-// ---------- Просмотр фото ----------
+// ---------- Фото: не открывается ----------
 
-const photos = () => FOLDERS.photos.items;
-const currentPhoto = () => photos().find((item) => item.id === state.photo) ?? photos()[0];
+// Ни одно фото не открывается: вместо просмотра — окно ошибки с именем файла. ОК или ✕ — закрыть
+const currentPhoto = () => FOLDERS.photos.items.find((item) => item.id === state.photo) ?? FOLDERS.photos.items[0];
 
 export const viewerApp = {
   icon: 'image',
-  title: () => `${currentPhoto().name} — ${TEXT.viewer.title}`,
-  size: ({ w, h }) => ({ w: Math.min(640, w - 40), h: Math.min(460, h - 30) }),
+  dialog: true,
+  title: () => TEXT.viewer.title,
+  size: () => ({ w: 380, h: 230 }),
   render(body) {
-    const item = currentPhoto();
     body.innerHTML = `
-      <div class="pv">
-        <div class="pv-frame"></div>
-        <div class="pv-bar">
-          <button class="rw-btn" type="button" data-step="-1" aria-label="${TEXT.viewer.prev}">${icon('prev')}</button>
-          <span class="pv-count"></span>
-          <button class="rw-btn" type="button" data-step="1" aria-label="${TEXT.viewer.next}">${icon('next')}</button>
+      <div class="pv-error">
+        <div class="pv-error-icon">${icon('broken')}</div>
+        <p class="pv-error-name"></p>
+        <p class="pv-error-text">${TEXT.viewer.error}</p>
+        <div class="lk-actions">
+          <button class="rd-action" type="button" data-action="ok">${TEXT.viewer.ok}</button>
         </div>
       </div>`;
-    const frame = body.querySelector('.pv-frame');
-    if (item.src) {
-      const img = document.createElement('img');
-      img.src = item.src;
-      img.alt = item.name;
-      frame.append(img);
-    } else {
-      // TODO(автор): фото — src в data/files.js
-      frame.classList.add('is-placeholder');
-      frame.innerHTML = `${icon('image')}<span></span>`;
-      frame.querySelector('span').textContent = `${item.name} · ${TEXT.viewer.placeholder}`;
-    }
-    const index = photos().indexOf(item);
-    body.querySelector('.pv-count').textContent = `${index + 1} / ${photos().length}`;
-    body.querySelectorAll('[data-step]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const next = photos().at((index + Number(button.dataset.step)) % photos().length);
-        state.photo = next.id;
-        play('key');
-        renderWin('viewer');
-        emit(`remote:image:${next.id}`, { name: next.name });
-      });
-    });
+    body.querySelector('.pv-error-name').textContent = currentPhoto().name;
+    body.querySelector('[data-action="ok"]').addEventListener('click', () => closeApp('viewer'));
   },
 };

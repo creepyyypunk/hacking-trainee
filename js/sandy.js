@@ -286,10 +286,11 @@ async function runStory(item) {
 }
 
 // Реакция на действие игрока. data — значения для {ключей} в тексте.
+// next у реакции — её продолжение: вторая реплика (со своей эмоцией) сразу за первой, тем же каналом.
 // Возвращает промис: реакция договорена или её заменили.
 export function comment(raw, { data } = {}) {
   if (scriptActive || computing) return Promise.resolve();
-  reaction = { raw, line: toLine(raw, data) };
+  reaction = { raw, data, line: toLine(raw, data) };
   return runReaction(reaction);
 }
 
@@ -299,6 +300,10 @@ async function runReaction(item) {
   if (!(await present(item.line, id, item.line))) return;
   await hold(holdMs(item.line, false));
   if (id !== task || reaction !== item) return;
+  if (item.raw?.next) {
+    reaction = { raw: item.raw.next, data: item.data, line: toLine(item.raw.next, item.data) };
+    return runReaction(reaction);
+  }
   reaction = null;
   if (story) {
     runStory(story); // сюжет продолжается с той же реплики

@@ -14,7 +14,7 @@ const defaults = () => ({
   windows: [],     // открытые окна: explorer, notepad, viewer, locked, telegram, doc:<id> (документ из проводника)
   folder: 'root',  // папка в проводнике (ключ FOLDERS в data/files.js)
   note: null,      // открытая заметка в Блокноте (id из data/notes.js); документы — отдельными окнами doc:<id>
-  photo: null,     // фото в просмотрщике
+  photo: null,     // фото, которое пытались открыть (окно ошибки viewer: файл повреждён)
   scan: 'off',     // скан зашифрованной папки: off (кнопки нет) | ready | running | done
   telegram: false, // Телеграм на панели задач активен
   // Глава 3, Телеграм (remote/telegram.js)

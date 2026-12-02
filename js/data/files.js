@@ -20,9 +20,9 @@ export const HOME_PATH = ['Этот компьютер', 'Локальный д�
 
 const game = (id, name) => ({ id, kind: 'game', name, type: 'Ярлык', size: '2 КБ', date: '14.03.2024 21:07' });
 
-// TODO(автор): фото — положить в assets/photos/ и вписать src: 'assets/photos/<файл>'.
-// Пока src: null — в просмотрщике плейсхолдер с именем файла.
-const photo = (id, name, date) => ({ id, kind: 'image', name, type: 'Файл «JPG»', size: '2,4 МБ', date, src: null });
+// Фото: ни одно не открывается — вместо просмотра окно «файл повреждён или зашифрован» (viewer в remote/apps.js),
+// иконка в списке серая и глитчит. Все — про подарок: реакции Сэнди по имени, первая открытая — remote:image:first
+const photo = (id, name, type, size, date) => ({ id, kind: 'image', name, type, size, date, broken: true });
 
 export const FOLDERS = {
   root: {
@@ -48,10 +48,11 @@ export const FOLDERS = {
     title: 'Фото',
     parent: 'root',
     items: [
-      photo('photo-1', 'IMG_0412.jpg', '12.06.2024 18:22'),
-      photo('photo-2', 'IMG_0577.jpg', '03.08.2024 20:41'),
-      photo('photo-3', 'IMG_0903.jpg', '21.09.2024 14:05'),
-      photo('photo-4', 'IMG_1138.jpg', '27.10.2024 11:30'),
+      photo('gift-idea', 'gift_idea_01.jpg', 'Файл «JPG»', '2,4 МБ', '02.10.2024 01:17'),
+      photo('gift-ref', 'gift_ref.png', 'Файл «PNG»', '5,8 МБ', '14.10.2024 23:40'),
+      photo('gift-2211', 'IMG_gift_2211.jpg', 'Файл «JPG»', '3,1 МБ', '22.10.2024 22:11'),
+      photo('gift-final', 'gift_final_FINAL.jpg', 'Файл «JPG»', '2,9 МБ', '09.11.2024 04:02'),
+      photo('gift-v2', 'gift_v2_точно_последний.jpg', 'Файл «JPG»', '3,0 МБ', '11.11.2024 03:48'),
     ],
   },
   videos: {
@@ -59,7 +60,7 @@ export const FOLDERS = {
     parent: 'root',
     items: [
       { id: 'tutorial', kind: 'video', name: 'как_стать_хакером_за_5_минут.mp4', type: 'Файл «MP4»', size: '48 МБ', date: '15.09.2024 22:51' },
-      { id: 'cat', kind: 'video', name: 'кот_падает_с_дивана_(10 часов).mp4', type: 'Файл «MP4»', size: '9,7 ГБ', date: '02.07.2024 01:14' },
+      { id: 'lambs', kind: 'video', name: 'смешные барашки и телята (подборка).mp4', type: 'Файл «MP4»', size: '1,3 ГБ', date: '02.07.2024 01:14' },
       { id: 'record', kind: 'video', name: 'запись_экрана_2024-08-19.mp4', type: 'Файл «MP4»', size: '312 МБ', date: '19.08.2024 23:59' },
     ],
   },
@@ -74,7 +75,7 @@ export const FOLDERS = {
       { id: 'essay', kind: 'download', name: 'реферат_ФИНАЛ_точно_финал_2.docx', type: 'Документ Word', size: '86 КБ', date: '18.11.2024 04:40' },
       { id: 'mods', kind: 'download', name: 'minecraft_mods_(3).zip', type: 'Сжатая ZIP-папка', size: '214 МБ', date: '09.11.2024 17:26' },
       { id: 'hide', kind: 'download', name: '100_способов_спрятать_файл.pdf', type: 'Документ PDF', size: '3,4 МБ', date: '29.10.2024 01:02' },
-      { id: 'cat-gif', kind: 'download', name: 'котик_в_шапке.gif', type: 'Файл «GIF»', size: '740 КБ', date: '21.10.2024 12:48' },
+      { id: 'cat-gif', kind: 'download', name: 'котик в кепке.gif', type: 'Файл «GIF»', size: '740 КБ', date: '21.10.2024 12:48' },
       { id: 'installer', kind: 'download', name: 'setup_ne_virus_chestno.exe', type: 'Приложение', size: '12 МБ', date: '05.10.2024 23:17' },
     ],
   },

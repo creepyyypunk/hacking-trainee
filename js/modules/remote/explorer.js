@@ -21,9 +21,11 @@ const TEXT = remoteTexts.explorer;
 const DRAG_PX = 4; // дальше — это уже перетаскивание, а не клик
 
 let selectedId = null; // выделенная строка в текущей папке
+let photoTried = false; // уже пробовали открыть фото: первая попытка — своя реакция Сэнди (до перезагрузки)
 
 export function resetExplorer() {
   selectedId = null;
+  photoTried = false;
   dropGhost();
 }
 
@@ -137,14 +139,14 @@ function createRow(item) {
   const row = document.createElement('div');
   const locked = item.kind === 'locked';
   const folder = item.kind === 'folder';
-  row.className = `fx-row fx-item ${locked ? 'is-locked' : ''} ${item.id === selectedId ? 'is-selected' : ''}`;
+  row.className = `fx-row fx-item ${locked ? 'is-locked' : ''} ${item.broken ? 'is-broken' : ''} ${item.id === selectedId ? 'is-selected' : ''}`;
   row.dataset.id = item.id;
   row.dataset.kind = item.kind;
   row.setAttribute('role', 'listitem');
   row.tabIndex = 0;
 
   const name = addText(row, 'span', 'fx-name', '');
-  name.innerHTML = icon(locked ? 'locked' : item.kind);
+  name.innerHTML = icon(locked ? 'locked' : item.broken ? 'broken' : item.kind);
   if (locked) name.append(createSmear(LOCKED.smear));
   else addText(name, 'span', 'fx-label', folder ? FOLDERS[item.id].title : item.name);
   if (locked) addScan(name);
@@ -153,9 +155,17 @@ function createRow(item) {
   addText(row, 'span', '', locked ? LOCKED.type : folder ? TEXT.folderType : item.type);
   addText(row, 'span', 'fx-size', locked ? LOCKED.size : folder ? '' : item.size);
 
+  // Фото — как в настоящем проводнике: клик выделяет, двойной клик (или Enter) открывает. Остальное — по клику
   row.addEventListener('click', (event) => {
-    if (!event.target.closest('button')) openItem(item);
+    if (event.target.closest('button')) return;
+    if (item.kind === 'image') select(item.id);
+    else openItem(item);
   });
+  if (item.kind === 'image') {
+    row.addEventListener('dblclick', (event) => {
+      if (!event.target.closest('button')) openItem(item);
+    });
+  }
   row.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && event.target === row) openItem(item);
   });
@@ -236,9 +246,15 @@ function openItem(item) {
     case 'locked':
       openLocked();
       return;
-    case 'image':
+    case 'image': // не открывается: окно ошибки. Первая попытка — общая реакция «тут что-то про подарок»
+      play('error');
       state.photo = item.id;
-      openApp('viewer');
+      openApp('viewer', { silent: true });
+      if (!photoTried) {
+        photoTried = true;
+        emit('remote:image:first', { name: item.name });
+        return;
+      }
       break;
     case 'doc': // каждый .txt — в своём окне Блокнота, без списка заметок
       openApp(docWin(item.id), { silent: true });

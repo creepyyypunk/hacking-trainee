@@ -406,6 +406,19 @@ button.fx-crumb:hover { background: rgb(255 255 255 / .06); }
 .fx-name > .rd-icon { color: var(--text-2); }
 .fx-item[data-kind="folder"] .fx-name > .rd-icon { color: #D9B66A; }
 .fx-item[data-kind="image"] .fx-name > .rd-icon { color: #8FB8E8; }
+/* Битое фото: серая иконка с редким глитч-подёргиванием */
+.fx-item.is-broken .fx-name > .rd-icon {
+  color: var(--dim);
+  animation: fx-broken calc(2.6s * var(--time)) steps(1) infinite;
+}
+.fx-item.is-broken:nth-child(2n) .fx-name > .rd-icon { animation-delay: calc(-1.1s * var(--time)); }
+.fx-item.is-broken:nth-child(3n) .fx-name > .rd-icon { animation-delay: calc(-1.9s * var(--time)); }
+@keyframes fx-broken {
+  0%, 84%, 100% { transform: none; opacity: 1; filter: none; }
+  86% { transform: translateX(-1.5px); opacity: .55; filter: drop-shadow(1.5px 0 rgb(229 72 77 / .6)); }
+  89% { transform: translateX(1px) skewX(-8deg); opacity: .8; filter: drop-shadow(-1.5px 0 rgb(124 224 195 / .5)); }
+  92% { transform: translateX(0); opacity: .4; filter: none; }
+}
 .fx-item[data-kind="dump"] .fx-name > .rd-icon { color: var(--accent); }
 .fx-item[data-kind="tdb"] .fx-name > .rd-icon { color: var(--accent); }
 .fx-item.is-draggable { cursor: grab; }
@@ -570,22 +583,17 @@ body.is-dragging-file .tab.is-drop-over { background: rgb(124 224 195 / .14); bo
 .lk-actions { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
 .lk-note { margin-top: auto; color: var(--dim); font: 400 10.5px var(--mono); }
 
-/* ---------- Просмотр фото ---------- */
-.pv { display: flex; flex-direction: column; height: 100%; background: #141517; }
-.pv-frame { display: grid; flex: 1; min-height: 0; place-items: center; padding: 14px; }
-.pv-frame img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
-.pv-frame.is-placeholder {
-  gap: 10px;
-  align-content: center;
-  margin: 14px;
-  background: linear-gradient(135deg, #22252A, #1A1C20 50%, #23262B);
-  border: 1px dashed var(--line);
-  border-radius: 8px;
-  color: var(--dim);
-  font: 400 12px var(--mono);
+/* ---------- Фото не открывается ---------- */
+.pv-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  padding: 18px 22px;
+  text-align: center;
 }
-.pv-frame.is-placeholder .rd-icon { width: 40px; height: 40px; stroke-width: 1.1; }
-.pv-bar { display: flex; align-items: center; justify-content: center; gap: 10px; height: 38px; color: var(--muted); font-size: 12px; }
-.pv-bar .rw-btn { height: 30px; border-radius: 6px; }
+.pv-error-icon .rd-icon { width: 34px; height: 34px; color: var(--dim); stroke-width: 1.3; }
+.pv-error-name { margin-top: 6px; font: 400 12px var(--mono); color: var(--text-2); word-break: break-all; }
+.pv-error-text { margin-top: 8px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
 
 /* Телеграм — css/telegram.css */
