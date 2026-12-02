@@ -44,7 +44,7 @@ const APP_ICONS = {
 
 // Поля, которые переносят игрока: применяются, только если сюжет и правда их поменял.
 // Игрок сам свернул стол или ушёл в другую папку — следующий шаг его обратно не дёргает
-const MOVING = ['view', 'windows', 'folder', 'note', 'photo', 'tg', 'chat'];
+const MOVING = ['view', 'windows', 'folder', 'note', 'photo', 'tg', 'chat', 'at'];
 
 let frame = null;   // { el, sparkles, desk, bar, apps, time, date, min, off }
 let pill = null;    // плашка свёрнутого стола в шапке

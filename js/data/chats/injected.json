@@ -1,14 +1,14 @@
 {
   "messages": [
     {
-      "chat": "chat-2",
-      "after": 12,
+      "chat": "pudel",
+      "after": "end",
       "message": {
         "id": "key",
         "from": "me",
         "key": true,
-        "text": "⟦ 9F·A3·KQ·7Z·M4·R8·XE·LX ⟧",
-        "caption": "не забудь, это от папки"
+        "note": "(для себя, не забыть) ключ от папки:",
+        "text": "⟦ 9F·A3·KQ·7Z·M4·R8·XE·LX ⟧"
       }
     }
   ]

@@ -282,7 +282,7 @@ function buildState(step) {
 // остаются, как были (игрок туда пришёл сам). При прыжке setup применяется целиком
 function keepPlace(state) {
   delete state.tabs.open;
-  for (const key of ['view', 'windows', 'folder', 'note', 'photo', 'chat']) delete state.remote[key];
+  for (const key of ['view', 'windows', 'folder', 'note', 'photo', 'chat', 'at']) delete state.remote[key];
 }
 
 // Завершается именем первого из событий; имён нет — никогда

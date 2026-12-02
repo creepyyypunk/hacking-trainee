@@ -21,6 +21,7 @@ const defaults = () => ({
   tg: 'out',          // экран: out (не вошли) | phone (номер) | code (код из SMS) | in (вошли в секретный аккаунт)
   history: 'cleared', // переписки: cleared (история очищена) | restored (восстановлена из кэша)
   chat: null,         // открытый чат (id из data/chats)
+  at: null,           // куда прокручен открытый чат: null — как пролистала сама (с начала), 'key' — к сообщению с ключом
 });
 
 export const state = defaults();

@@ -32,15 +32,19 @@ import { icon } from './icons.js';
 
 const TEXT = remoteTexts.telegram;
 const TONES = 4; // цветов у аватарок чатов
+// Старые переписки длинные: рисуем первые CHUNK сообщений, остальные — порциями, когда до конца осталось LOAD_AHEAD px
+const CHUNK = 50;
+const LOAD_AHEAD = 400;
 
 // Введённое живёт до перезагрузки (и пока окно закрыто)
 const emptyForm = () => ({
   phone: '', phoneHint: '', phoneNote: '', code: '', codeHint: '', codeNote: '',
 });
 const form = emptyForm();
-const scrolls = new Map(); // чат → где его пролистали
+const scrolls = new Map(); // старый чат → { top, count }: где его пролистали и сколько сообщений уже подгружено
 const restored = new Set(); // чаты, которые идущая сцена уже восстановила
 let restoring = false;
+let keySeen = false;        // сообщение с ключом уже попадало на экран (tg:key:seen — один раз за открытие чата)
 // Глава 3, часть 2: выбор чатов для экспорта
 let picking = null;    // null — режим выключен; иначе Set отмеченных чатов
 let pickHint = '';
@@ -53,6 +57,7 @@ export function resetTelegram() {
   scrolls.clear();
   restored.clear();
   restoring = false;
+  keySeen = false;
   picking = null;
   pickHint = '';
   exporting = false;
@@ -363,7 +368,10 @@ function createItem(chat, tone) {
 
 function previewOf(message) {
   if (message.service) return message.text;
-  const text = message.broken ? TEXT.unrestored : message.text.replaceAll(BROKEN, '▓▓');
+  let text;
+  if (message.broken) text = TEXT.unrestored;
+  else if (message.key) text = [message.note, message.text].filter(Boolean).join(' ');
+  else text = (message.text || TEXT.media.labels[message.media?.type] || '').replaceAll(BROKEN, '▓▓');
   return message.from === 'me' ? `${TEXT.you} ${text}` : text;
 }
 
@@ -403,21 +411,67 @@ function fillChat(pane) {
     addText(msgs, 'p', 'tgm-cleared', TEXT.cleared);
     return;
   }
-  let day = null;
-  for (const message of chat.messages) {
+  // Свежие чаты атаки короткие и живые: целиком и всегда внизу — там новые сообщения
+  if (chat.kind) {
+    appendMessages(msgs, chat, 0, chat.messages.length);
+    msgs.scrollTop = msgs.scrollHeight;
+    return;
+  }
+  // Старые переписки открываются сверху, с первого сообщения: первые CHUNK, остальные — порциями при прокрутке вниз.
+  // Вернулась — там, где была, со всем, что уже подгрузилось. state.at === 'key' (прыжок на шаг) — сразу на ключе
+  const saved = scrolls.get(chat.id);
+  let shown = Math.min(chat.messages.length, saved?.count ?? CHUNK);
+  const keyIndex = state.at === 'key' && chat.id === KEY_CHAT && msgs.clientHeight > 0
+    ? chat.messages.findIndex((message) => message.key) : -1;
+  if (keyIndex >= 0) shown = Math.max(shown, keyIndex + 1);
+  appendMessages(msgs, chat, 0, shown);
+  const key = keyIndex >= 0 ? msgs.querySelector('.tgm-msg.is-key') : null;
+  if (key) {
+    msgs.scrollTop = key.offsetTop - (msgs.clientHeight - key.offsetHeight) / 2;
+    state.at = null;
+  } else {
+    msgs.scrollTop = saved?.top ?? 0;
+  }
+  const remember = () => scrolls.set(chat.id, { top: msgs.scrollTop, count: shown });
+  remember();
+  msgs.addEventListener('scroll', () => {
+    if (shown < chat.messages.length && msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < LOAD_AHEAD) {
+      const next = Math.min(chat.messages.length, shown + CHUNK);
+      appendMessages(msgs, chat, shown, next);
+      shown = next;
+    }
+    remember();
+    checkKey(msgs);
+  }, { passive: true });
+  checkKey(msgs);
+}
+
+// Сообщения с from по to (не включая) — в конец ленты, с разделителями дней
+function appendMessages(msgs, chat, from, to) {
+  let day = from > 0 ? chat.messages[from - 1].date.slice(0, 10) : null;
+  const part = document.createDocumentFragment();
+  for (const message of chat.messages.slice(from, to)) {
     const date = message.date.slice(0, 10);
     if (date !== day) {
       day = date;
-      addText(msgs, 'p', 'tgm-day', dayLabel(message.date));
+      addText(part, 'p', 'tgm-day', dayLabel(message.date));
     }
-    msgs.append(createMessage(message));
+    part.append(createMessage(message));
   }
-  // Как в настоящем мессенджере: открылся внизу, а вернулась — там, где была. Чат с ключом — сразу на ключе.
-  // Свежие чаты атаки — всегда внизу: там новые сообщения
+  msgs.append(part);
+}
+
+// Ключ нашла, когда его сообщение показалось на экране (оно последнее в чате — надо долистать)
+function checkKey(msgs) {
+  if (keySeen || restoring || state.chat !== KEY_CHAT) return;
   const key = msgs.querySelector('.tgm-msg.is-key');
-  const start = key ? key.offsetTop - (msgs.clientHeight - key.offsetHeight) / 2 : msgs.scrollHeight;
-  msgs.scrollTop = chat.kind ? msgs.scrollHeight : (scrolls.get(chat.id) ?? start);
-  msgs.addEventListener('scroll', () => scrolls.set(chat.id, msgs.scrollTop), { passive: true });
+  if (!key) return;
+  const box = msgs.getBoundingClientRect();
+  const rect = key.getBoundingClientRect();
+  if (rect.top < box.bottom && rect.bottom > box.top) {
+    keySeen = true;
+    emit('tg:key:seen');
+  }
 }
 
 // Внизу чата: поле (неактивное), «аккаунт удалён» или — девочке, когда бот готов, — живое поле:
@@ -499,7 +553,9 @@ function createMessage(message) {
     addText(el, 'span', 'tgm-lost', TEXT.unrestored);
     el.addEventListener('click', () => onBroken(el));
   } else if (message.key) {
+    // Заметка сеснея себе: подпись над шифром (note), шифр, подпись под ним (caption)
     el.classList.add('is-key');
+    if (message.note) fillParts(addText(el, 'p', 'tgm-text', ''), message.note);
     addText(el, 'p', 'tgm-cipher', message.text);
     if (message.caption) fillParts(addText(el, 'p', 'tgm-text', ''), message.caption);
     const send = addText(el, 'button', 'rd-action is-accent tgm-send', '');
@@ -520,10 +576,92 @@ function createMessage(message) {
       p.append(message.text.slice(at + message.link.length));
     }
   } else {
-    fillParts(addText(el, 'p', 'tgm-text', ''), message.text);
+    if (message.media) {
+      el.classList.add('has-media');
+      // Стикер и кружок без подписи — без пузыря, как в настоящем мессенджере
+      if (!message.text && ['sticker', 'videonote'].includes(message.media.type)) el.classList.add('is-bare');
+      el.append(createMedia(message.media, Number(message.id) || 1));
+    }
+    if (message.text) fillParts(addText(el, 'p', 'tgm-text', ''), message.text);
   }
   addText(el, 'span', 'tgm-time', message.date.slice(11, 16));
   return el;
+}
+
+// ---------- Медиа ----------
+
+const MEDIA_ICON = {
+  photo: 'image', video: 'video', videonote: 'video', sticker: 'sticker',
+};
+const WAVE_BARS = 28;
+const duration = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+// Псевдослучайное 0…1 от номера сообщения: волна у голосового одна и та же при каждой перерисовке
+const noise = (seed, i) => {
+  const x = Math.sin(seed * 12.9898 + i * 78.233) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+// Без src — заглушка: кэш медиа не вытянул (серый блок, волна, кружок или квадратик с лёгким глитчем).
+// Клик — Сэнди (tg:media). С src — настоящий файл из assets/chats/
+function createMedia(media, seed) {
+  if (media.src) return createRealMedia(media);
+  const box = document.createElement('button');
+  box.type = 'button';
+  box.className = `tgm-media is-${media.type} is-lost`;
+  box.style.setProperty('--glitch-delay', `${(seed * 0.73) % 5}s`); // глитчат не хором
+  const label = TEXT.media.labels[media.type] ?? '';
+  box.setAttribute('aria-label', `${label} · ${TEXT.media.lost}`);
+  if (media.type === 'voice') {
+    box.innerHTML = `<span class="tgm-voice-play">${icon('play')}</span><span class="tgm-wave"></span><span class="tgm-media-dur"></span>`;
+    const wave = box.querySelector('.tgm-wave');
+    for (let i = 0; i < WAVE_BARS; i++) {
+      const bar = document.createElement('i');
+      bar.style.height = `${18 + Math.round(noise(seed, i) * 82)}%`;
+      wave.append(bar);
+    }
+  } else {
+    box.innerHTML = `<span class="tgm-media-pic">${icon(MEDIA_ICON[media.type] ?? 'image')}<span class="tgm-media-dur"></span></span>`;
+  }
+  box.querySelector('.tgm-media-dur').textContent = media.duration ? duration(media.duration) : '';
+  addText(box, 'span', 'tgm-media-cap', TEXT.media.lost);
+  box.addEventListener('click', () => {
+    play('error');
+    shake(box, 3, T.shake);
+    emit('tg:media');
+  });
+  return box;
+}
+
+function createRealMedia(media) {
+  const wrap = document.createElement('div');
+  wrap.className = `tgm-media is-${media.type} is-real`;
+  let el;
+  if (media.type === 'photo' || (media.type === 'sticker' && !/\.(webm|mp4)$/i.test(media.src))) {
+    el = document.createElement('img');
+    el.loading = 'lazy';
+    el.decoding = 'async';
+    el.alt = TEXT.media.labels[media.type];
+  } else if (media.type === 'voice') {
+    el = document.createElement('audio');
+    el.controls = true;
+    el.preload = 'none';
+  } else {
+    el = document.createElement('video');
+    el.playsInline = true;
+    el.preload = 'metadata';
+    if (media.type === 'sticker') {
+      el.autoplay = true;
+      el.loop = true;
+      el.muted = true;
+    } else if (media.type === 'videonote') {
+      el.addEventListener('click', () => (el.paused ? el.play() : el.pause()));
+    } else {
+      el.controls = true;
+    }
+  }
+  el.src = media.src;
+  wrap.append(el);
+  return wrap;
 }
 
 // Текст с удалёнными кусками: [[BROKEN]] — красная глитч-плашка
@@ -548,19 +686,24 @@ export function openChat(id) {
   if (restoring) return;
   const chat = chatOf(id);
   if (id === state.chat) { // уже открыт: не перерисовываем, но шаг, который ждёт ключ, не должен застрять
-    if (id === KEY_CHAT && isRestored(id)) emit('tg:key:seen');
+    const msgs = winEl()?.querySelector('.tgm-msgs');
+    if (id === KEY_CHAT && msgs) {
+      keySeen = false;
+      checkKey(msgs);
+    }
     markRead(id);
     return;
   }
   play('key');
   state.chat = id;
-  renderWin('telegram');
+  state.at = null;
+  keySeen = false;
+  renderWin('telegram'); // ключ уже на экране (вернулась туда, где была) — tg:key:seen пошлёт сама отрисовка
   markRead(id);
   emit('tg:chat', { id, title: chat?.title, kind: chat?.kind ?? 'old' });
   // Чаты атаки: у Сэнди на каждый своё. Девочка и её второй аккаунт — реакция именно на неё (tg:open:girl:<id>),
   // а пока ей надо слать ссылку — подсказка про кнопку (tg:open:link)
   if (chat?.kind) emit(`tg:open:${openKind(chat)}`, { name: chat.title });
-  if (id === KEY_CHAT && isRestored(id)) emit('tg:key:seen');
 }
 
 function openKind(chat) {
@@ -749,7 +892,7 @@ function revealChat(id) {
   const msgs = win.querySelector('.tgm-msgs');
   if (!msgs) return;
   const box = msgs.getBoundingClientRect();
-  const rows = [...msgs.querySelectorAll('.tgm-part, .tgm-cipher, .tgm-time, .tgm-day, .tgm-lost')].filter((el) => {
+  const rows = [...msgs.querySelectorAll('.tgm-part, .tgm-cipher, .tgm-time, .tgm-day, .tgm-lost, .tgm-media-cap, .tgm-media-dur')].filter((el) => {
     const rect = el.getBoundingClientRect();
     return rect.bottom > box.top && rect.top < box.bottom;
   });

@@ -219,7 +219,7 @@ export const DECRYPT_FILES = {
       ['тип', 'ключ, зашифрован'],
       ['источник', 'Телеграм · sesnei_secret'],
       ['содержимое', KEY_MESSAGE?.text ?? '—'],
-      ['подпись', '«не забудь, это от папки»'],
+      ['подпись', KEY_MESSAGE?.note ? `«${KEY_MESSAGE.note.replace(/:\s*$/, '')}»` : '—'],
     ],
     decode: {
       log: [

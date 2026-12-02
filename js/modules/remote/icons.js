@@ -35,6 +35,8 @@ const PATHS = {
   next: '<path d="m9.5 6 6 6-6 6"/>',
   scan: '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/>',
   send: '<path d="M5 12h12M13 7l5 5-5 5"/>',
+  play: '<path d="M8 5.5v13l10.5-6.5z"/>',
+  sticker: '<path d="M20.5 12.5A8.5 8.5 0 1 1 11.5 3.5c0 4.5 4.5 9 9 9zM20.5 12.5l-9-9"/><path d="M8.5 10.5h.01M9 15a4 4 0 0 0 4.5 1"/>',
   start: '<circle cx="6" cy="6" r="1.6"/><circle cx="12" cy="6" r="1.6"/><circle cx="18" cy="6" r="1.6"/><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/><circle cx="6" cy="18" r="1.6"/><circle cx="12" cy="18" r="1.6"/><circle cx="18" cy="18" r="1.6"/>',
   search: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>',
   cloud: '<path d="M7 18.5h10a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7.1 9.6 4.45 4.45 0 0 0 7 18.5z"/>',
