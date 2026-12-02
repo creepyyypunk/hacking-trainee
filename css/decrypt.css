@@ -15,7 +15,8 @@
 /* ---------- Слева: загрузка и файлы ---------- */
 .dc-side { display: flex; flex-direction: column; min-width: 0; }
 
-.dc-drop {
+/* .dx-drop — такая же зона в «Доксе» (snos.css): другой класс, чтобы перетаскивание не путало цели */
+.dc-drop, .dx-drop {
   position: relative;
   display: grid;
   justify-items: center;
@@ -30,8 +31,8 @@
   transition: border-color calc(.15s * var(--time)), background-color calc(.15s * var(--time));
 }
 .dc-drop-icon { width: 24px; height: 24px; fill: none; stroke: var(--dim); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-body.is-dragging-file .dc-drop { border-color: rgb(124 224 195 / .6); }
-.dc-drop.is-drop-over { background: rgb(124 224 195 / .08); border-color: var(--accent); border-style: solid; }
+body[data-drag="decrypt"] .dc-drop, body[data-drag="dox"] .dx-drop { border-color: rgb(124 224 195 / .6); }
+:is(.dc-drop, .dx-drop).is-drop-over { background: rgb(124 224 195 / .08); border-color: var(--accent); border-style: solid; }
 .dc-pick {
   padding: 0;
   background: none;
@@ -141,5 +142,12 @@ body.is-dragging-file .dc-drop { border-color: rgb(124 224 195 / .6); }
 .dc-restore-question { color: var(--text); font: 400 13px var(--mono); }
 .dc-restore-question.is-done { color: var(--accent); }
 .dc-restore-btn, .dc-decode { height: 40px; margin-top: 12px; padding-inline: 22px; }
+.dc-decode:disabled { border-color: var(--border); color: var(--dim); }
+/* Ход расшифровки ключа; прервана — полоса замерла красной, «процесс прерван» */
+.dc-decode-run { max-width: 520px; margin-top: 14px; }
+.dc-decode-run .dc-log { margin-top: 8px; }
+.dc-decode-run.is-cut .run-fill { background: var(--danger); }
+.dc-decode-run.is-cut .dc-log { color: var(--dim); }
+.dc-decode-cut { margin-top: 8px; color: var(--danger); font: 500 12px var(--mono); letter-spacing: .04em; text-transform: uppercase; }
 .dc-restore .run-bar { margin-top: 14px; }
 .dc-restore .dc-log { margin-top: 8px; }

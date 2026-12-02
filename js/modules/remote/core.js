@@ -128,16 +128,21 @@ export function render(id) {
 
 export const renderAll = () => wins.forEach((win, id) => render(id));
 
-// Окна — как в состоянии: лишние закрыть, недостающие открыть (без событий)
+// Окна — как в состоянии: лишние закрыть, недостающие открыть (без событий).
+// Новых окон нет, а активное на месте — оно и остаётся сверху: смена шага не перекладывает окна игрока
 export function syncWindows() {
   if (!deskEl) return;
   for (const id of [...wins.keys()]) if (!state.windows.includes(id)) removeWin(id);
+  let created = false;
   for (const id of state.windows) {
-    if (!wins.has(id)) createWin(id);
+    if (!wins.has(id)) {
+      createWin(id);
+      created = true;
+    }
     render(id);
   }
   const last = state.windows.at(-1);
-  if (last) focus(last);
+  if (last && (created || !wins.has(focused))) focus(last);
   else changed();
 }
 

@@ -22,6 +22,21 @@
 .remote-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .remote-pill .rd-icon { width: 14px; height: 14px; }
 
+/* Бейдж непрочитанных (глава 3): на плашке и на значке Телеграма в панели задач */
+.rd-badge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  background: var(--accent);
+  border-radius: 8px;
+  color: #121315;
+  font: 600 10px/16px var(--mono);
+  text-align: center;
+  animation: window-in calc(.2s * var(--time)) ease-out;
+}
+.rd-badge[hidden] { display: none; }
+.rd-app .rd-badge { position: absolute; top: 2px; right: 1px; }
+
 /* ---------- Рамка ---------- */
 .rd {
   position: absolute;
@@ -93,7 +108,7 @@
   pointer-events: none;
 }
 .rd-wallpaper { object-fit: cover; object-position: center; user-select: none; }
-.rd-desk { position: absolute; inset: 0 0 48px; overflow: hidden; }
+.rd-desk { position: absolute; inset: 0 0 48px; z-index: 0; overflow: hidden; } /* свой слой: окна не перекроют превью сообщений */
 
 /* ---------- Панель задач: акрил поверх обоев ---------- */
 .rd-taskbar {
@@ -467,13 +482,14 @@ button.fx-crumb:hover { background: rgb(255 255 255 / .06); }
 }
 .file-ghost .rd-icon { color: var(--accent); }
 body.is-dragging-file { cursor: grabbing; }
-body.is-dragging-file #tab-decrypt {
+/* Куда тащим (data-drag): дешифратор — header.dump и др., Докс на вкладке «Телеграм» — export.json */
+body[data-drag="decrypt"] #tab-decrypt, body[data-drag="dox"] #tab-telegram {
   padding-inline: 10px;
   border-style: dashed;
   border-color: rgb(124 224 195 / .6);
   color: var(--accent);
 }
-body.is-dragging-file #tab-decrypt.is-drop-over { background: rgb(124 224 195 / .14); border-style: solid; }
+body.is-dragging-file .tab.is-drop-over { background: rgb(124 224 195 / .14); border-style: solid; }
 
 /* ---------- Блокнот ---------- */
 .np { display: grid; grid-template-columns: 200px 1fr; height: 100%; }

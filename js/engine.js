@@ -3,16 +3,20 @@
 
 import { emit, on } from './bus.js';
 import * as cards from './cards.js';
-import { fastForward, stopAll } from './clock.js';
+import {
+  after, fastForward, now, stopAll,
+} from './clock.js';
 import * as desktop from './desktop.js';
 import * as effects from './effects.js';
 import * as intro from './intro.js';
 import * as builder from './modules/builder.js';
 import * as decrypt from './modules/decrypt.js';
+import * as girls from './modules/girls.js';
 import * as map from './modules/map.js';
 import * as phone from './modules/phone.js';
 import * as remote from './modules/remote/desk.js';
 import * as scout from './modules/scout.js';
+import * as tgtool from './modules/telegram.js';
 import * as sandy from './sandy.js';
 import * as screens from './screens.js';
 import { loadState, saveState } from './store.js';
@@ -21,21 +25,30 @@ import { pick } from './text.js';
 
 const HINT_LINES = 2;   // на скольких первых репликах висит «клик — дальше»
 const SKIP_LIMIT = 500; // страховка: «Пропустить» не крутится вечно
+const QUEUE_GAP = 4000; // реакции с queue: не чаще раза в столько
+const QUEUE_RETRY = 300; // Сэнди занята сюжетом — проверить снова через столько
 
 // У модуля есть reset() — исходное состояние — и applyState(state), если ему есть что применять.
 // Порядок важен: окно раздела (desktop) открывается, когда состояние карты уже готово.
 // Новый раздел — добавить сюда перед desktop. Стол (remote) — тоже до desktop: развернувшись, он закрывает
-// вкладку, а вкладка из setup, открываясь, сворачивает стол.
-const MODULES = [effects, sandy, screens, intro, cards, map, phone, scout, builder, decrypt, remote, desktop];
+// вкладку, а вкладка из setup, открываясь, сворачивает стол. Атака девочек (girls) — до всех, кто рисует себя по ней.
+const MODULES = [effects, sandy, screens, intro, cards, map, phone, girls, scout, builder, decrypt, tgtool, remote, desktop];
 
 let current = null; // текущий шаг
 let running = false;
 let runId = 0;      // номер прохода: старый после прыжка узнаёт, что его заменили
 let offAwaited = null;
 let spot = null;    // { anchor, placement } — где Сэнди сейчас место на этом шаге
+let queued = [];    // реакции с queue, ждущие своей очереди: { line, data }
+let queueTimer = null;
+let queueShown = -Infinity; // когда показали последнюю из очереди
+let talking = null; // шаг, чья очередь реплик ещё идёт: реакции из очереди её не опережают
 
-// То, что доступно в onEnter/onDone/onAvatarClick
-const api = { comment: sandy.comment, compute: sandy.compute, isSaying: sandy.isSaying, emit };
+// То, что доступно в onEnter/onDone/onAvatarClick и в onStart реплики.
+// apply(fill) — правка состояния посреди шага: fill(state) заполняет пустой state (как setup), модули применяют
+const api = {
+  comment: sandy.comment, compute: sandy.compute, isSaying: sandy.isSaying, emit, apply: applyPatch,
+};
 
 export const getCurrent = () => current;
 
@@ -95,6 +108,10 @@ function stop() {
   current = null;
   offAwaited?.();
   stopAll();
+  queued = [];
+  queueTimer = null; // сам таймер остановил stopAll
+  queueShown = -Infinity;
+  talking = null;
 }
 
 // Мгновенно завершает то, что сейчас идёт: реплику, анимацию, сцену.
@@ -130,18 +147,21 @@ async function play(first) {
 
   running = true;
   let step = first;
+  let fresh = true; // первый шаг после прыжка или запуска: его setup применяется целиком
   while (step) {
-    const jumpTo = await runStep(step, live);
+    const jumpTo = await runStep(step, live, fresh);
+    fresh = false;
     step = jumpTo ? story.find((item) => item.id === jumpTo) : nextOf(step);
   }
   current = null;
 }
 
 // Возвращает id шага, на который увёл shortcut
-async function runStep(step, live) {
+async function runStep(step, live, fresh) {
   const shortcuts = step.shortcuts ?? {};
   current = step;
   spot = step;
+  talking = step;
   sandy.dropStory(); // недоговорённое прошлым шагом после реакции уже не вернётся
   sandy.endCompute();
   // «welcome back» — не место в сценарии, прогресс не трогает
@@ -150,22 +170,30 @@ async function runStep(step, live) {
   // Подписываемся заранее: событие может случиться, пока идут реплики
   const awaited = awaitEvents([step.waitFor, ...Object.keys(shortcuts)].filter(Boolean));
   let ended = null; // каким событием кончился шаг
-  const talk = { acted: new Set(), over: false }; // выполненные действия очереди; over — шаг кончился
+  // Выполненные действия очереди и onStart реплик; over — шаг кончился
+  const talk = { acted: new Set(), started: new Set(), over: false };
   const state = buildState(step);
+  if (step.stay && !fresh) keepPlace(state);
   for (const module of MODULES) module.applyState?.(state);
   if (state.sandy) await live(sandy.showSandy());
   step.onEnter?.(api);
 
   if (step.mode === 'script') {
-    await runScript(step, live);
+    await runScript(step, live, talk);
+    if (talking === step) talking = null;
     if (step.waitFor) await live(awaited);
   } else {
     // Реплики ничего не ждут: шаг кончается по событию, а без waitFor — когда всё сказано
-    const talking = runTalk(step, live, talk);
-    ended = await live(step.waitFor ? awaited : Promise.race([talking, awaited]));
-    // Шаг кончился раньше, чем очередь дошла до действий, — они всё равно выполняются
+    const said = runTalk(step, live, talk).then(() => {
+      if (talking === step) talking = null;
+    });
+    ended = await live(step.waitFor ? awaited : Promise.race([said, awaited]));
+    // Шаг кончился раньше, чем очередь дошла до действий и разблокировок, — они всё равно выполняются, по порядку
     talk.over = true;
-    for (const line of step.lines ?? []) if (line.action && !talk.acted.has(line)) doAction(line, talk);
+    for (const line of step.lines ?? []) {
+      if (line.action && !talk.acted.has(line)) doAction(line, talk);
+      else startLine(line, talk);
+    }
   }
   offAwaited?.();
 
@@ -176,7 +204,7 @@ async function runStep(step, live) {
 }
 
 // Блокирующий режим: только экскурсия и вербовка этапа 2
-async function runScript(step, live) {
+async function runScript(step, live, talk) {
   const lines = step.lines ?? [];
   sandy.beginScript();
   for (const [i, line] of lines.entries()) {
@@ -185,6 +213,7 @@ async function runScript(step, live) {
       spotlight: line.spotlight ?? step.spotlight,
       choice: i === lines.length - 1 ? step.choice : undefined,
       hint: takeHint(),
+      onStart: () => startLine(line, talk),
     }));
   }
   // Между двумя script-шагами подряд затемнение не мигает
@@ -210,7 +239,7 @@ async function runTalk(step, live, talk) {
       continue;
     }
     if (line.anchor) spot = line;
-    await live(sandy.say(line, { spot, hasNext: () => isCurrent() && lineAfter(i) }));
+    await live(sandy.say(line, { spot, hasNext: () => isCurrent() && lineAfter(i), onStart: () => startLine(line, talk) }));
   }
 }
 
@@ -219,16 +248,41 @@ function doAction(line, talk) {
   line.action(api);
 }
 
+// onStart реплики (разблокировка, о которой она говорит): один раз, с началом печати — даже если потом
+// реакция поставит её на паузу и она напечатается заново
+function startLine(line, talk) {
+  if (!line.onStart || talk.started.has(line)) return;
+  talk.started.add(line);
+  line.onStart(api);
+}
+
+// Правка состояния посреди шага (api.apply). Чего в правке нет, модули не трогают
+function applyPatch(fill) {
+  const state = emptyState();
+  state.sandy = true; // иначе sandy.applyState её спрячет
+  fill(state);
+  for (const module of MODULES) module.applyState?.(state);
+}
+
 // Каким всё должно быть к началу шага. Модули получают это через applyState;
 // чего в состоянии нет, то не трогают (при прыжке перед этим был reset).
+const emptyState = () => ({
+  tabs: {}, map: {}, phone: {}, scout: {}, builder: {}, remote: {}, decrypt: {}, girls: {},
+});
+
 function buildState(step) {
-  const state = {
-    tabs: {}, map: {}, phone: {}, scout: {}, builder: {}, remote: {}, decrypt: {},
-  };
+  const state = emptyState();
   // «welcome back» показывают поверх того места, куда потом вернутся
   if (step.aside) resumeStep().setup(state);
   step.setup(state);
   return state;
+}
+
+// stay у шага: при обычном проходе он игрока не переносит — открытая вкладка, вид стола, его окна, папка и чат
+// остаются, как были (игрок туда пришёл сам). При прыжке setup применяется целиком
+function keepPlace(state) {
+  delete state.tabs.open;
+  for (const key of ['view', 'windows', 'folder', 'note', 'photo', 'chat']) delete state.remote[key];
 }
 
 // Завершается именем первого из событий; имён нет — никогда
@@ -257,8 +311,9 @@ function takeHint() {
 on('*', (name, data) => {
   if (!running) return;
 
-  const line = findComment(name);
-  if (line) sandy.comment(line, { data });
+  const line = !isHushed(name) && findComment(name);
+  if (line?.queue) enqueue(line, data);
+  else if (line) sandy.comment(line, { data });
 
   // Шаг ждёт одну вкладку, а открыли другую
   const awaited = current?.mode === 'free' ? current.waitFor : null;
@@ -267,6 +322,12 @@ on('*', (name, data) => {
   }
 });
 
+// hush у реплики шага: пока она на экране, эти реакции молчат (реплика как раз объявляет, что элемент открыт).
+// Имя события целиком или «префикс:*»
+const fitsName = (pattern, name) => pattern === name || (pattern.endsWith('*') && name.startsWith(pattern.slice(0, -1)));
+const isHushed = (name) => (current?.lines ?? [])
+  .some((line) => line.hush?.some((pattern) => fitsName(pattern, name)) && sandy.isSaying(line));
+
 // step у реплики — один шаг или массив; нет поля — подходит всегда. when() — ещё и условие (флаг из сохранения)
 const fitsStep = ({ step, when }) => (!step || [step].flat().includes(current?.id)) && (!when || when());
 
@@ -274,6 +335,29 @@ function findComment(name) {
   const key = name in comments ? name : name.replace(/[^:]+$/, '*');
   const fitting = [comments[key] ?? []].flat().filter(fitsStep);
   return pick(fitting, key); // список каждый раз новый — помним по ключу
+}
+
+// queue у реакции: такие идут по очереди — не чаще раза в QUEUE_GAP и только когда Сэнди не занята сюжетом
+// (сюжетная реплика договаривается первой). Ничего не теряется: ждут, пока не придёт их черёд
+function enqueue(line, data) {
+  queued.push({ line, data });
+  drainQueue();
+}
+
+function drainQueue() {
+  if (queueTimer || !queued.length) return;
+  const gap = queueShown + QUEUE_GAP - now();
+  if (gap > 0 || talking || sandy.isBusy()) {
+    queueTimer = after(Math.max(gap, QUEUE_RETRY), () => {
+      queueTimer = null;
+      drainQueue();
+    });
+    return;
+  }
+  const { line, data } = queued.shift();
+  queueShown = now();
+  sandy.comment(line, { data });
+  drainQueue();
 }
 
 // ---------- Слои карты ----------

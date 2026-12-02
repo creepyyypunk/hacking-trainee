@@ -14,6 +14,8 @@
 //   onAvatarClick({ comment, compute, emit, isSaying }) — вместо objective
 //   intro — шаг до появления Сэнди; aside — вне прохода по порядку («welcome back»)
 //   jumpOnly — промежуточное состояние для отладчика: при обычном проходе пропускается
+//   (у реплики) onStart(api) — разблокировка, о которой она говорит: в момент начала печати (см. unlock);
+//   hush — реакции, которые молчат, пока эта реплика на экране («рано», «не трогай» про то, что она открывает)
 //   branch — ветка: в обычном порядке шагов её нет, попадают через shortcuts; next — id шага после неё
 // Реплика: строка, массив вариантов или { text, emotion, anchor, placement, spotlight }, text — строка или массив.
 //   Вариант — случайный, без повтора прошлого (pick в text.js)
@@ -25,6 +27,7 @@ import {
   BRUTE_SAMPLE, CHIMERA_PARTS, CHIMERA_SAMPLE, TARGET,
 } from './data/builder.js';
 import { KEY_CHAT } from './data/chats.js';
+import { BOT_NAME, GIRLS } from './data/girls.js';
 import { loadState } from './store.js';
 
 // Реплика экскурсии про вкладку: подсветить её и встать под ней
@@ -86,6 +89,19 @@ const AT_TG_BANNER = viaPill('.fx-banner [data-action="send"]', 'top'); // сп�
 const AT_RESTORE = spot('#decrypt-restore', 'right');
 const AT_DECODE = spot('#decrypt-decode', 'right');
 
+// Глава 3, часть 2: девочки, снос, экспорт, докс
+const AT_TG_TAB = spot('#tab-telegram', 'bottom');
+const AT_BOT_BTN = spot('#snos-bot-btn', 'right');
+const AT_SNOS_ACTIONS = spot('.sn-actions', 'bottom');
+const AT_SNOS_DELETE = spot('#snos-delete', 'bottom');
+const AT_TG_PICK = viaPill('#tg-export, .tgm-side [data-action="pick"]', 'right');
+const AT_EXPORT_BANNER = viaPill('.fx-banner [data-action="send"]', 'top');
+const AT_DOX_RUN = spot('#dox-run', 'right');
+const AT_DOX_RESULTS = spot('.dx-results', 'top');
+const AT_GERANKA = spot('#tab-geranka', 'bottom');
+// Телеграм сеснея: открыт — у списка чатов, нет — у значка на панели задач, стол свёрнут — у плашки
+const AT_TG_APP = viaPill('.tgm-list, #rd-app-telegram', 'left');
+
 // ---------- Состояния для setup ----------
 // state: {
 //   screen: 'login'|'desktop',
@@ -98,6 +114,8 @@ const AT_DECODE = spot('#decrypt-decode', 'right');
 //   remote: { open, view, windows, folder, note, photo, scan, telegram, tg, history, chat },
 //                                                   стол сеснея и Телеграм на нём; смысл — modules/remote/core.js
 //   decrypt: { files, selected, analyzed, running, restoring, restored },  дешифратор; смысл — modules/decrypt.js
+//   girls: { status, bot, alts, exported, dox, section },  атака девочек и вкладка «Телеграм» (глава 3, часть 2);
+//                                                   смысл — modules/girls.js
 //   cards: [{ id, x, y }],                          откреплённые карточки; нет поля — не трогать
 //   hintsShown: 0,                                  показать заново «клик — дальше» (только при прыжке)
 // }
@@ -209,8 +227,15 @@ const armed = (station, map) => (state) => {
 
 // ---------- Шаги ----------
 
-const chapter = (title, steps) => steps.map((step) => ({ ...step, chapter: title }));
+// extra — общие поля всех шагов главы (например, STAY)
+const chapter = (title, steps, extra) => steps.map((step) => ({ ...step, ...extra, chapter: title }));
+// Глава 3: игра сама никуда не переключает — ни на стол, ни на вкладку, ни на чат. При обычном проходе setup шага
+// не трогает открытую вкладку, вид стола, его окна и чат (engine.js, keepPlace); при прыжке — применяется целиком
+const STAY = { stay: true };
 const play = (name) => ({ emit }) => emit(name);
+// onStart реплики: реплика говорит «открыла / открываю» — открывается в тот момент, когда она начала печататься.
+// fill(state) — как в setup; следующий шаг пишет то же самое в своём setup (для прыжков)
+const unlock = (fill) => ({ apply }) => apply(fill);
 
 const intro = chapter('Вход', [
   {
@@ -314,7 +339,11 @@ const tour = chapter('Этап 2 · экскурсия', [
     setup: onDesktop('all'),
     lines: [
       { emotion: 'happy', anchor: 'center', text: 'Вот это я понимаю! Сразу поняла, что ты своя.' },
-      { emotion: 'sly', text: 'Начнём с разведки. Открывай сетевую карту.' },
+      {
+        emotion: 'sly',
+        text: 'Начнём с разведки. Открывай сетевую карту.',
+        onStart: unlock((state) => { state.tabs.locked = ['geranka']; }),
+      },
     ],
   },
   {
@@ -646,10 +675,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
     mode: 'free',
     layer: 'sesnei',
     objective: ['Дуй в конструктор за Химерой.', 'Конструктор, раздел „Химера“. Время большой игрушки.'],
-    setup(state) {
-      scouted('revealed')(state);
-      state.builder.chimera = 'ready';
-    },
+    setup: scouted('revealed'),
     ...atCard('station', 'right'),
     lines: [
       {
@@ -664,6 +690,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
       {
         emotion: 'sly',
         ...AT_BUILDER_TAB,
+        onStart: unlock((state) => { state.builder.chimera = 'ready'; }),
         text: [
           'Пора собирать что-то посерьёзнее. Открывай Химеру.',
           'А теперь — тяжёлая артиллерия. В конструктор, за Химерой.',
@@ -944,7 +971,7 @@ const chapter2 = chapter('Глава 2 · стол сеснея', [
     id: 'folder-locked',
     mode: 'free',
     objective: ['Конструктор, раздел „Брутфорс“. Ломаем.', 'Дуй в конструктор, малышка. Брутфорс там.'],
-    setup: onRemote({ remote: LOCK_SEEN, builder: { brute: 'ready' } }),
+    setup: onRemote({ remote: LOCK_SEEN }),
     ...atWin('locked', 'right'),
     lines: [
       {
@@ -955,6 +982,8 @@ const chapter2 = chapter('Глава 2 · стол сеснея', [
       {
         emotion: 'sly',
         ...AT_BUILDER_TAB,
+        onStart: unlock((state) => { state.builder.brute = 'ready'; }),
+        hush: ['builder:locked:brute'],
         text: [
           'Ща сломаем — в конструкторе есть брутфорс.',
           'Ничего. Ща сломаем — в конструкторе есть брутфорс.',
@@ -1037,7 +1066,7 @@ const chapter2 = chapter('Глава 2 · стол сеснея', [
       'Разверни стол сеснея и жми „Сканировать“ у красной папки.',
       'Сканируй папку, малышка. Кнопка прямо у неё.',
     ],
-    setup: onRemote({ tab: 'builder', remote: { ...LOCK_SEEN, scan: 'ready' }, builder: BRUTE_FAILED }),
+    setup: onRemote({ tab: 'builder', remote: LOCK_SEEN, builder: BRUTE_FAILED }),
     ...AT_BRUTE_RUN,
     lines: [
       {
@@ -1052,6 +1081,8 @@ const chapter2 = chapter('Глава 2 · стол сеснея', [
       {
         emotion: 'sly',
         ...AT_REMOTE_SCAN,
+        onStart: unlock((state) => { state.remote.scan = 'ready'; }),
+        hush: ['remote:open:locked'],
         text: [
           'А это точно пароль? Просканируй папку.',
           'А это точно пароль? Разверни стол и просканируй папку.',
@@ -1174,14 +1205,18 @@ const chapter2 = chapter('Глава 2 · стол сеснея', [
     ...AT_NOTE_PAGE,
     lines: [
       { emotion: 'shock', ...AT_NOTE_PAGE, text: 'Стоп, подарок?.. Данные потёрты.' },
-      { emotion: 'sly', text: 'Ключа тут нет, но, может, в телеге что-то найдём.' },
+      {
+        emotion: 'sly',
+        text: 'Ключа тут нет, но, может, в телеге что-то найдём.',
+        onStart: unlock((state) => { state.remote.telegram = true; }),
+        hush: ['remote:blocked:telegram'],
+      },
     ],
     onDone: play('chapter2:done'),
   },
 ]);
 
 // ---------- Глава 3, часть 1: Телеграм на столе сеснея ----------
-// TODO: часть 2 — расшифровка ключа; дальше — атака девочек, снос, докс, геранька
 
 // Глава 2 пройдена: заметка «подарок» открыта, Телеграм на панели задач ожил
 const CH2_DONE = { ...IN_NOTEPAD, note: 'gift', telegram: true };
@@ -1492,11 +1527,13 @@ const chapter3 = chapter('Глава 3 · телеграм', [
     onEnter: play('decrypt:play:restore'),
     waitFor: 'decrypt:restored',
   },
-  // 14. История проявляется в Телеграме: стол разворачивается сам
+  // 14. История проявляется в Телеграме. Стол сам не разворачивается: не на экране — сцена ждёт, Сэнди зовёт
   {
     id: 'tg-restore',
     mode: 'free',
-    objective: 'Возвращаю переписки. Смотри.',
+    remote: true,
+    objective: ['Разверни стол сеснея — переписки возвращаются.', 'Возвращаю переписки. Смотри в телегу.'],
+    ...AT_PILL,
     setup: onTelegram({ remote: { ...IN_CACHE, windows: RESTORED.windows }, phone: GOT_SMS, decrypt: CACHE_DONE }),
     onEnter: play('remote:play:restore'),
     waitFor: 'tg:restored',
@@ -1555,24 +1592,341 @@ const chapter3 = chapter('Глава 3 · телеграм', [
     waitFor: 'decrypt:add:key',
     onDone: play('ch3:key-loaded'),
   },
-]);
+], STAY);
 
-// TODO: глава 3, часть 2 — «Расшифровать» ключ. Пока заглушка: шаг стоит, пока не напишут продолжение
-const chapter3b = chapter('Глава 3 · часть 2 · заглушка', [
+// ---------- Глава 3, часть 2: девочки, снос, докс ----------
+
+// Ключ в дешифраторе, история восстановлена. tab — открытая вкладка (стол тогда свёрнут); remote — правка стола;
+// girls — атака девочек (поля — modules/girls.js); decode — расшифровка ключа: off | running | cut (прервана девочками)
+const onAttack = ({
+  tab, remote, girls, decode = 'cut',
+} = {}) => (state) => {
+  onTelegram({
+    tab, remote: { ...RESTORED, ...remote }, phone: GOT_SMS, decrypt: { ...KEY_LOADED, decode },
+  })(state);
+  Object.assign(state.girls, {
+    status: {}, bot: null, alts: 0, exported: false, dox: 'off', section: null, ...girls,
+  });
+};
+
+// Все девочки в одном статусе; odd — { номер: статус } для исключений
+const girlsAt = (status, odd = {}) => Object.fromEntries(GIRLS.map(({ id }, i) => [id, odd[i] ?? status]));
+const FIRST = 0;
+const LAST = GIRLS.length - 1;
+const FIRST_WROTE = { status: { [GIRLS[FIRST].id]: 'new' } };                 // написала первая
+const ARRIVED = { status: girlsAt('new') };                                    // написали сеснею
+const BOT = { ...ARRIVED, bot: BOT_NAME, section: 'snos' };                    // бот создан
+const BITTEN = { ...BOT, status: girlsAt('new', { [FIRST]: 'started' }) };     // первая запустила бота
+const ONE_LEFT = { ...BOT, status: girlsAt('gone', { [LAST]: 'started' }) };   // осталась последняя
+const ALL_GONE = { ...BOT, status: girlsAt('gone') };                          // все снесены
+const ALTS = { ...ALL_GONE, alts: GIRLS.length };                              // написали со вторых аккаунтов
+const EXPORTED = { ...ALTS, exported: true, dox: 'ready' };                    // export.json в «Загрузках»
+const DOX_LOADED = { ...EXPORTED, dox: 'loaded', section: 'dox' };
+const DOX_DONE = { ...DOX_LOADED, dox: 'done' };
+const IN_DOWNLOADS = { windows: ['notepad', 'telegram', 'explorer'], folder: 'downloads' }; // проводник у export.json
+
+const chapter3b = chapter('Глава 3 · часть 2 · снос и докс', [
+  // 1. Ключ в дешифраторе: жми «Расшифровать»
   {
     id: 'key-loaded',
     mode: 'free',
-    objective: 'Ключ у нас. Дальше — часть 2, сесней ещё дописывает, тсс.', // TODO(автор)
-    setup: onTelegram({
-      tab: 'decrypt', remote: RESTORED, phone: GOT_SMS, decrypt: KEY_LOADED,
-    }),
+    objective: ['Жми „Расшифровать“ — вскроем ключ.', '„Расшифровать“, малышка. Ключ ждёт.'],
+    setup: onAttack({ tab: 'decrypt', decode: 'off' }),
     ...AT_DECODE,
-    waitFor: 'ch3:part2', // TODO: часть 2
+    lines: [{
+      emotion: 'happy',
+      ...AT_DECODE,
+      text: [
+        'Ключ у нас! Жми „Расшифровать“.',
+        'Попался, ключик. Жми „Расшифровать“, малышка.',
+        'Ну всё, сесней, конец твоим секретикам. „Расшифровать“!',
+      ],
+    }],
+    waitFor: 'decrypt:decode:key',
   },
-]);
+  // 2. Расшифровка пошла — и через ~3 с сеснею начинают писать девочки (только уведомления, никуда не переключаем)
+  {
+    id: 'key-decode',
+    mode: 'free',
+    objective: 'Расшифровываю. Секунду, малышка.',
+    setup: onAttack({ tab: 'decrypt', decode: 'running' }),
+    ...AT_DECODE,
+    onEnter: ({ emit }) => {
+      emit('decrypt:play:decode');
+      emit('girls:play:arrive');
+    },
+    waitFor: 'tg:incoming',
+  },
+  // 3. Первое же уведомление: Сэнди обрывает расшифровку. Смотреть Телеграм игрок идёт сам
+  {
+    id: 'girls-arrive',
+    mode: 'free',
+    remote: true,
+    objective: [
+      'Глянь в телегу сеснея — кто там ему пишет.',
+      'Стол сеснея, телега. Смотри, кто к нему лезет.',
+    ],
+    setup: onAttack({ tab: 'decrypt', girls: FIRST_WROTE, decode: 'running' }), // обрывает её первая реплика
+    ...AT_DECODE,
+    onEnter: play('girls:play:arrive'), // при обычном проходе уже идёт; после прыжка — начнётся
+    lines: [
+      {
+        emotion: 'angry',
+        ...AT_DECODE,
+        text: [
+          'Стоп-стоп-стоп. Кто-то пишет НАШЕМУ сеснею?!',
+          'Так, стоп! Кто-то пишет НАШЕМУ сеснею?!',
+          'Стоп-стоп-стоп. Это кто там пишет НАШЕМУ сеснею?!',
+        ],
+        // С началом реплики расшифровка обрывается: полоса замирает, «процесс прерван»
+        onStart: ({ apply }) => apply((state) => { state.decrypt.decode = 'cut'; }),
+      },
+      {
+        emotion: 'angry',
+        ...AT_TG_APP,
+        text: [
+          'Это ещё что за крысы?! Расшифровка подождёт — глянь в его телегу.',
+          'Крысы какие-то лезут. Ключ потом — глянь в телегу сеснея.',
+          'Ну-ка, ну-ка. Расшифровка подождёт, малышка. Глянь, кто там.',
+        ],
+      },
+    ],
+    waitFor: 'girls:arrived',
+    // Не дождалась всех и сама пошла сносить
+    shortcuts: { 'tab:open:telegram': 'snos-open', 'snos:bot:done': 'snos-links' },
+  },
+  // 4. Во вкладку «Телеграм» мастертула — сносить
+  {
+    id: 'snos-tab',
+    mode: 'free',
+    objective: ['Вкладка „Телеграм“ в мастертуле, малышка. Будем сносить.', 'Наверху — „Телеграм“. Жми.'],
+    setup: onAttack({ girls: ARRIVED }),
+    shortcuts: { 'snos:bot:done': 'snos-links' },
+    ...AT_TG_TAB,
+    lines: [{
+      emotion: 'angry',
+      ...AT_TG_TAB,
+      text: [
+        'Так, расшифровка подождёт. Иди во вкладку Телеграм в мастертуле — будем сносить.',
+        'Так. Расшифровка подождёт. Вкладка Телеграм в мастертуле — будем сносить, малышка.',
+      ],
+    }],
+    waitFor: 'tab:open:telegram',
+  },
+  // 5. Снос: сначала бот
+  {
+    id: 'snos-open',
+    mode: 'free',
+    objective: ['Жми „Создать бота“. Имя можно оставить.', 'Бот, малышка. Создавай — и погнали.'],
+    setup: onAttack({ tab: 'telegram', girls: { ...ARRIVED, section: 'snos' } }),
+    ...AT_BOT_BTN,
+    lines: [{
+      emotion: 'sly',
+      ...AT_BOT_BTN,
+      text: [
+        'Сносить будем через бота. Жми „Создать бота“.',
+        'Нам нужен бот-жалобщик. Создавай, малышка.',
+        'Сделаем им бота с сюрпризом. Жми „Создать бота“.',
+      ],
+    }],
+    waitFor: 'snos:bot:done',
+  },
+  // 6. Бот готов: ссылку — девочкам, от лица сеснея
+  {
+    id: 'snos-links',
+    mode: 'free',
+    remote: true,
+    objective: [
+      'Открой чат с девочкой в телеге сеснея: „Отправить ссылку на бота“ — и „Отправить“.',
+      'Ссылку на бота — им в личку. Текст я подготовила, можешь подправить. Только ссылку не трогай.',
+    ],
+    setup: onAttack({ tab: 'telegram', girls: BOT }),
+    ...AT_TG_CHATS,
+    lines: [
+      {
+        emotion: 'happy',
+        text: ['Бот живой!', 'Готово. Наш котик-убийца на месте.', 'Бот есть. Красавчик.'],
+      },
+      {
+        emotion: 'sly',
+        ...AT_TG_CHATS,
+        text: [
+          'Теперь скинь им ссылку на бота от лица сеснея.',
+          'Теперь скинь им ссылку на бота от лица сеснея. Пусть думают, что это он.',
+        ],
+      },
+    ],
+    waitFor: 'girls:started',
+  },
+  // 7. Клюнула. Права — боту, аккаунт — в снос. Остальным — тоже ссылку
+  {
+    id: 'snos-kill',
+    mode: 'free',
+    objective: [
+      'Кто запустил бота — в „Сносе“: „Сделать владельцем“, потом „Снести аккаунт“.',
+      'Шли ссылку остальным, а кто клюнул — сноси во вкладке „Телеграм“.',
+    ],
+    setup: onAttack({ tab: 'telegram', girls: BITTEN }),
+    ...AT_TG_TAB,
+    lines: [{
+      emotion: 'sly',
+      ...AT_TG_TAB,
+      text: [
+        'Клюнула! Теперь в „Снос“: делай бота владельцем — и сноси.',
+        'Запустила, глупышка. Вкладка „Телеграм“: права боту — и в снос её.',
+        'Есть! Дуй в „Снос“: „Сделать владельцем“, потом „Снести“.',
+      ],
+    }],
+    waitFor: 'snos:all-gone',
+  },
+  // Для отладчика: осталась последняя, бот у неё уже запущен
+  {
+    id: 'snos-last',
+    mode: 'free',
+    jumpOnly: true,
+    objective: ['Последняя! „Сделать владельцем“ — и „Снести“.', 'Добивай, малышка. Одна осталась.'],
+    setup: onAttack({ tab: 'telegram', girls: ONE_LEFT }),
+    ...AT_SNOS_ACTIONS,
+    waitFor: 'snos:all-gone',
+  },
+  // 8. Все снесены — тишина... и они пишут со вторых аккаунтов (только уведомления)
+  {
+    id: 'girls-alts',
+    mode: 'free',
+    objective: ['Всё, чисто. Отдыхаем.', 'Ни одной крысы. Красота.'],
+    setup: onAttack({ tab: 'telegram', girls: ALL_GONE }),
+    onEnter: play('girls:play:alts'),
+    lines: [{
+      emotion: 'happy',
+      text: [
+        'Всё! Ни одной крысы. Умничка, малышка.',
+        'Чисто! Сесней свободен. Ну, почти — от нас-то нет.',
+        'Пока-пока, крыски. Так держать, Бульбик!',
+      ],
+    }],
+    waitFor: 'girls:alts:done',
+  },
+  // 9. По-хорошему не поняли: выгружаем переписки вторых аккаунтов
+  {
+    id: 'export-pick',
+    mode: 'free',
+    remote: true,
+    objective: [
+      'Жми „Выбрать“, отметь только новые чаты — вторые аккаунты — и „Экспорт“.',
+      'Экспорт, малышка: только их новые чаты, остальных не трогай.',
+    ],
+    setup: onAttack({ girls: ALTS }),
+    ...AT_TG_CHATS,
+    lines: [
+      {
+        emotion: 'angry',
+        ...AT_TG_CHATS,
+        text: [
+          'Да вы издеваетесь. Ладно, по-хорошему не поняли — будем решать иначе.',
+          'Да вы издеваетесь?! Ладно. По-хорошему не поняли — будем решать иначе.',
+        ],
+      },
+      {
+        emotion: 'sly',
+        ...AT_TG_PICK,
+        text: [
+          'Выгрузим их переписки. Жми „Выбрать“, отметь эти новые чаты — и „Экспорт“.',
+          'Жми „Выбрать“: отмечай только новые чаты и экспортируй. Посмотрим, кто вы такие.',
+        ],
+      },
+    ],
+    waitFor: 'tg:exported',
+  },
+  // 10. export.json — в Докс
+  {
+    id: 'dox-open',
+    mode: 'free',
+    remote: true,
+    objective: [
+      'export.json — в Докс: тащи на вкладку „Телеграм“ или жми кнопку.',
+      'Файл в Загрузках, малышка. Отправляй в Докс.',
+    ],
+    setup: onAttack({ remote: IN_DOWNLOADS, girls: EXPORTED }),
+    ...AT_EXPORT_BANNER,
+    lines: [{
+      emotion: 'sly',
+      ...AT_EXPORT_BANNER,
+      text: [
+        'Есть export.json. Тащи его в Докс — вкладка „Телеграм“, он теперь открыт.',
+        'Выгрузили. Теперь в Докс его — перетащи на „Телеграм“ или жми кнопку.',
+      ],
+    }],
+    waitFor: 'dox:add',
+  },
+  // 11. «Пробить»
+  {
+    id: 'dox-loaded',
+    mode: 'free',
+    objective: ['Жми „Пробить“.', '„Пробить“, малышка. Узнаем, кто они такие.'],
+    setup: onAttack({ tab: 'telegram', remote: IN_DOWNLOADS, girls: DOX_LOADED }),
+    ...AT_DOX_RUN,
+    lines: [{
+      emotion: 'sly',
+      ...AT_DOX_RUN,
+      text: [
+        'Загрузили. Жми „Пробить“.',
+        'Ну-ка, где вы живёте, красавицы. Жми „Пробить“.',
+        'Жми „Пробить“. Щас всё про них узнаем.',
+      ],
+    }],
+    waitFor: 'dox:run',
+  },
+  {
+    id: 'dox-run',
+    mode: 'free',
+    objective: 'Пробиваю. Не мешай, малышка.',
+    setup: onAttack({ tab: 'telegram', remote: IN_DOWNLOADS, girls: { ...DOX_LOADED, dox: 'running' } }),
+    ...spot('#dox-run', 'bottom'), // под кнопкой: справа появляются карточки
+    onEnter: play('dox:play:run'),
+    waitFor: 'dox:done',
+  },
+  // 12. Нашлись. Сэнди открывает Гераньку → ch3:dox-done
+  {
+    id: 'dox-done',
+    mode: 'free',
+    objective: ['Глянь, что нашлось.', 'Вот они все, как на ладони.'],
+    setup: onAttack({ tab: 'telegram', remote: IN_DOWNLOADS, girls: DOX_DONE }),
+    ...AT_DOX_RESULTS,
+    lines: [
+      {
+        emotion: 'sly',
+        ...AT_DOX_RESULTS,
+        text: ['Нашлись, красавицы.', 'Нашлись, красавицы. Все до одной.'],
+      },
+      {
+        emotion: 'normal',
+        ...AT_GERANKA,
+        text: 'Знаешь что... сесней строго запрещал, но раз мы подруги и такая ситуация — открою тебе гераньку.',
+        onStart: unlock((state) => { state.tabs.locked = []; }),
+        hush: ['tab:blocked:geranka'],
+      },
+      { action: play('ch3:dox-done') },
+    ],
+  },
+], STAY);
+
+// TODO: глава 3, часть 3 — Геранька. Пока заглушка: шаг стоит, пока не напишут продолжение
+const chapter3c = chapter('Глава 3 · часть 3 · заглушка', [
+  {
+    id: 'geranka-open',
+    mode: 'free',
+    objective: 'Геранька открыта. Дальше сесней ещё дописывает, тсс.', // TODO(автор)
+    setup: (state) => {
+      onAttack({ tab: 'telegram', remote: IN_DOWNLOADS, girls: DOX_DONE })(state);
+      state.tabs.locked = []; // Сэнди открыла Гераньку
+    },
+    ...AT_GERANKA,
+    waitFor: 'ch3:geranka', // TODO: часть 3
+  },
+], STAY);
 
 export const story = [
-  ...intro, ...tour, ...chapter1A, ...chapter1B, ...chapter1C, ...chapter2, ...chapter3, ...chapter3b,
+  ...intro, ...tour, ...chapter1A, ...chapter1B, ...chapter1C, ...chapter2, ...chapter3, ...chapter3b, ...chapter3c,
 ];
 
 // Шаги, на которых нужна разведка / Химера
@@ -1616,13 +1970,17 @@ const NOT_BRUTE = {
 
 // Глава 2: шаги после встречи с зашифрованной папкой
 const BEFORE_BRUTE = ['brute-open', 'brute-form', 'brute-filled', 'brute-tried-rockyou', 'brute-tried-two'];
-const CH3 = [...chapter3, ...chapter3b].map(({ id }) => id);
+const CH3 = [...chapter3, ...chapter3b, ...chapter3c].map(({ id }) => id);
 const AFTER_SCAN = ['dump-ready', 'decrypt-ready', 'decrypt-analyze', 'decrypt-key', 'notepad-open', 'gift-note', ...CH3];
 
 // Глава 3: до неё; до входа в Телеграм; вошли, а история ещё очищена
 const BEFORE_CH3 = [...chapter1A, ...chapter1B, ...chapter1C, ...chapter2].map(({ id }) => id);
 const TG_LOGGING = ['telegram-wait', 'telegram-login', 'tg-phone', 'phone-card', 'phone-hack', 'phone-forward',
   'tg-number', 'tg-code'];
+// Глава 3, часть 2: до атаки девочек (вкладка «Телеграм» мастертула ещё пустая)
+const BEFORE_ATTACK = [...BEFORE_CH3, ...chapter3.map(({ id }) => id), 'key-loaded', 'key-decode'];
+// Атака идёт: расшифровка прервана, «Расшифровать» — «не до этого»
+const ATTACK = chapter3b.map(({ id }) => id).filter((id) => !BEFORE_ATTACK.includes(id) && id !== 'dox-done');
 const TG_CLEARED = ['tg-cleared', 'cache-found', 'cache-loaded', 'cache-analyze', 'cache-restore-ask', 'cache-restore'];
 const CACHE_LATER = {
   emotion: 'sly',
@@ -1632,6 +1990,18 @@ const CACHE_LATER = {
     'tdata, кэш... Пока не трогаем, но запомни.',
   ],
 };
+
+// Реакции Сэнди на каждую девочку и её второй аккаунт: tg:new:<girl|alt>:<id> — пришло её первое сообщение
+// (queue: по очереди, сюжет не перебивают), tg:open:<girl|alt>:<id> — открыла её чат. Текст — один и тот же массив,
+// поэтому варианты не повторяются, откуда бы реакция ни пришла
+function girlReactions() {
+  return Object.fromEntries(GIRLS.flatMap(({ id, sandy, alt }) => [
+    [`tg:new:girl:${id}`, { ...sandy, queue: true }],
+    [`tg:open:girl:${id}`, sandy],
+    [`tg:new:alt:${id}`, { ...alt.sandy, queue: true }],
+    [`tg:open:alt:${id}`, alt.sandy],
+  ]));
+}
 
 // Реакции на события в режиме comment. Значение — реплика или массив (берётся случайная).
 // step — реакция только на этом шаге; без step — всегда.
@@ -2286,14 +2656,220 @@ export const comments = {
       'Битое. Даже я не вытяну, прости.',
     ],
   },
-  // TODO(часть 2): «Расшифровать» ключ. Пока Сэнди тянет время
-  'decrypt:decode:key': {
-    emotion: 'sly',
-    ...AT_DECODE,
+  // «Расшифровать» ключ: пока идёт атака девочек — не до этого; после докса — дальше геранька и мини-игра (часть 4).
+  // TODO(часть 4): после гераньки «Расшифровать» запускает мини-игру, пока Сэнди тянет время
+  'decrypt:decode:key': [
+    {
+      step: ATTACK,
+      emotion: 'angry',
+      text: [
+        'Не до этого! Сначала крысы.',
+        'Ключ подождёт. Сначала крысы, малышка.',
+        'Какое „Расшифровать“?! Тут крысы к сеснею лезут.',
+        'Потом, потом! Сначала разберёмся с этими.',
+      ],
+    },
+    {
+      step: ['dox-done', 'geranka-open'],
+      emotion: 'sly',
+      ...AT_DECODE,
+      text: [
+        'Погоди, малышка. Ключ никуда не денется — сначала геранька.',
+        'Ща-ща. Шифр хитрый, дай подумать.',
+        'Не торопись. Тут с наскоку не выйдет.',
+      ],
+    },
+  ],
+  // История восстановлена, а стола не видно — сцена ждёт, пока игрок развернёт его сам
+  'tg:restore:wait': {
+    emotion: 'happy',
+    ...AT_PILL,
     text: [
-      'Погоди, малышка. Дай прикинуть, чем его вскрывать.',
-      'Ща-ща. Шифр хитрый, дай подумать.',
-      'Не торопись. Тут с наскоку не выйдет.',
+      'Восстановила! Разверни стол — глянь, что вернулось.',
+      'Есть! Переписки вернулись. Разворачивай стол, малышка.',
+      'Готово. Жми на плашку — посмотрим, с кем он шепчется.',
+    ],
+  },
+
+  // ---------- Глава 3, часть 2: девочки, снос, докс ----------
+
+  // Вкладка «Телеграм» мастертула до атаки — там пусто
+  'tab:open:telegram': {
+    step: BEFORE_ATTACK,
+    emotion: 'sly',
+    text: [
+      'Это наша тяжёлая артиллерия по телеге. Пока не нужна.',
+      'Снос, докс... Ух. Но пока не время, малышка.',
+      'Тут пока тихо. Пригодится — скажу.',
+    ],
+  },
+  'tgtool:locked:snos': {
+    emotion: 'sly',
+    text: ['Сносить пока некого.', 'Снос? Кого, малышка? Пока все хорошие.', 'Рано. Пусть сначала кто-нибудь нарвётся.'],
+  },
+  'tgtool:locked:dox': {
+    emotion: 'normal',
+    text: [
+      'Докс потом. Сначала по-хорошему — снос.',
+      'Докс — это крайний случай. Пока рано.',
+      'Не-не, докс пока закрыт. Нечего пробивать.',
+      'Сначала снос, малышка. Докс — десерт.',
+    ],
+  },
+  // Девочки и их вторые аккаунты: пишет (уведомление — по очереди, не чаще раза в 4 с) и открыла её чат —
+  // Сэнди про неё саму, по её легенде (реакции — sandy у девочки в data/girls.js; варианты общие, без повторов)
+  ...girlReactions(),
+  // Открыла чат девочки, а ей пора слать ссылку на бота
+  'tg:open:link': {
+    emotion: 'sly',
+    text: [
+      'Жми „Отправить ссылку на бота“. Пусть думает, что от сеснея.',
+      'Ссылочку ей. Внизу кнопка.',
+      'Скинь ей бота, малышка. Сюрприз будет.',
+    ],
+  },
+  'tg:open:gone': {
+    emotion: 'sly',
+    text: [
+      'Удалённый аккаунт. Красота.',
+      'Тут больше никто не пишет. Наша работа.',
+      'Пусто. Как и должно быть.',
+    ],
+  },
+  'tg:open:bot': {
+    emotion: 'happy',
+    text: ['Наш котик отчитывается.', 'Бот докладывает. Работает, как часики.', 'Смотри, всё пишет. Умница.'],
+  },
+  // Снос: бот
+  'snos:bot:wrong': {
+    emotion: 'normal',
+    ...AT_BOT_BTN,
+    text: [
+      'Имя бота — латиницей, и в конце „bot“. Правила телеги.',
+      'Не прокатит. Латиница, цифры, „_“ — и „bot“ на конце.',
+      'Оставь моё, а? @snos_kitty_bot — шикарное же.',
+    ],
+  },
+  // Сообщение со ссылкой: вставилось в поле / отправить нечего / ссылку стёрли
+  'tg:draft': {
+    step: 'snos-links',
+    emotion: 'sly',
+    text: [
+      'Текст я набросала. Подправь, если хочешь, — и „Отправить“.',
+      'Можешь от себя дописать. Только ссылку не трогай.',
+      'Ну как, звучит по-сеснеевски? Жми „Отправить“.',
+    ],
+  },
+  'tg:link:empty': {
+    emotion: 'normal',
+    text: [
+      'Пусто же. Жми „Отправить ссылку на бота“ — текст сам вставится.',
+      'Пустое не отправишь, малышка.',
+      'Напиши хоть что-нибудь. А лучше — мою заготовку.',
+    ],
+  },
+  'tg:link:nolink': {
+    emotion: 'angry',
+    text: [
+      'Ссылку-то стёрла! Без неё бот не запустится.',
+      'А ссылка где? Без t.me — никакого сноса.',
+      'Текст текстом, но ссылку на бота верни.',
+      'Малышка, вся соль в ссылке. Верни её.',
+    ],
+  },
+  // Ссылка ушла / клюнула
+  'tg:link': {
+    emotion: 'sly',
+    text: ['Отправлено. Ждём, клюнет ли.', 'Ушло. Ща откроет — любопытная же.', 'Кинули. Теперь ждём.'],
+  },
+  'girls:started': {
+    step: 'snos-kill',
+    emotion: 'happy',
+    text: [
+      '{name} запустила бота. В „Снос“ её!',
+      'И {name} клюнула. Вкладка „Телеграм“, малышка.',
+      'Ещё одна — {name}. В „Снос“.',
+    ],
+  },
+  // Снос: права и сам снос
+  'snos:owner': {
+    emotion: 'sly',
+    ...AT_SNOS_DELETE,
+    text: [
+      'Бот теперь владелец её акка. Жми „Снести“.',
+      'Права наши. Сноси, малышка.',
+      'Всё, она сама отдала ключи. „Снести аккаунт“!',
+    ],
+  },
+  // Владелица уже есть — по одной. {owner} — она, {name} — кого пытались
+  'snos:owner:busy': {
+    emotion: 'sly',
+    ...AT_SNOS_ACTIONS,
+    text: [
+      'Не жадничай, по одной. Сначала разберись с этой.',
+      'Эй, по одной! {owner} ещё не снесена.',
+      'Не жадничай, малышка. {owner} ещё живая — с неё и начни.',
+      'Бот у нас один, а не осьминог. Сначала добей ту, что есть.',
+    ],
+  },
+  'snos:delete:early': {
+    emotion: 'normal',
+    ...AT_SNOS_ACTIONS,
+    text: [
+      'Сначала „Сделать владельцем“, иначе бот её не снесёт.',
+      'Без прав не выйдет. Владельцем сначала.',
+      'Погоди, права-то не наши ещё. „Сделать владельцем“.',
+    ],
+  },
+  'snos:delete:start': {
+    emotion: 'angry',
+    text: [
+      'Жалуемся! Спам, мошенничество — всё в кучу.',
+      'Бот, фас! Жалобы пошли.',
+      'Вали её, котик. Жалоб не жалей.',
+    ],
+  },
+  // {left} — сколько осталось
+  'snos:gone': {
+    emotion: 'happy',
+    text: [
+      'Минус одна.',
+      'Пока-пока, крыса.',
+      'Одной меньше. Осталось {left}.',
+      'Удалена. Даже пискнуть не успела.',
+      'Минус {name}. Следующая!',
+    ],
+  },
+  // Экспорт: выбрала не то
+  'tg:export:extra': {
+    emotion: 'angry',
+    ...AT_TG_PICK,
+    text: [
+      'Только этих, остальных не трогай.',
+      'Эй, лишнее сняла бы. Только новые чаты.',
+      'Не-не, только их вторые аккаунты. Остальных не трогай.',
+    ],
+  },
+  'tg:export:missing': {
+    emotion: 'normal',
+    ...AT_TG_PICK,
+    text: [
+      'Не всех отметила. Нам все новые чаты.',
+      'Кого-то пропустила. Четыре новых, малышка.',
+      'Ещё не все. Отметь каждую.',
+    ],
+  },
+  'tg:export:empty': {
+    emotion: 'normal',
+    ...AT_TG_PICK,
+    text: ['Сначала отметь чаты, малышка.', 'Пусто же. Тыкай в их новые чаты.', 'Отметь, кого выгружаем.'],
+  },
+  'remote:json:export': {
+    emotion: 'sly',
+    text: [
+      'Вот он. Тащи в Докс — на вкладку „Телеграм“.',
+      'Да, этот. В Докс его.',
+      'export.json — мышкой на „Телеграм“ или кнопкой сверху.',
     ],
   },
 };
@@ -2536,11 +3112,17 @@ export const remoteTexts = {
     banners: {
       header: { title: 'header.dump', text: 'заголовок зашифрованной папки' },
       cache: { title: 'cache.tdb', text: 'кэш переписок Телеграма' },
+      export: { title: 'export.json', text: 'переписки вторых аккаунтов' },
     },
     send: {
       send: 'Отправить в дешифратор',
       sent: 'Открыть в дешифраторе',
       hint: 'или перетащи файл на вкладку «Дешифратор»',
+    },
+    sendDox: {
+      send: 'Отправить в Докс',
+      sent: 'Открыть в Доксе',
+      hint: 'или перетащи файл на вкладку «Телеграм»',
     },
   },
   notepad: {
@@ -2594,6 +3176,123 @@ export const remoteTexts = {
     unrestored: 'сообщение не восстановлено',
     send: 'Отправить в дешифратор',
     sent: 'Открыть в дешифраторе',
+    // Глава 3, часть 2: атака девочек
+    attack: {
+      online: 'в сети',
+      botSub: 'бот',
+      goneSub: 'аккаунт удалён',
+      goneInput: 'Аккаунт удалён — писать некуда',
+      sendLink: 'Отправить ссылку на бота',
+      toastFrom: 'Телеграм · DOXER-STATION',
+      send: 'Отправить',
+      pick: 'Выбрать',
+      cancel: 'Отмена',
+      pickHelp: 'Отметь чаты для экспорта',
+      picked: 'выбрано: {count}',
+      export: 'Экспорт выбранных',
+      exporting: 'экспорт…',
+      hints: {
+        empty: 'отметь чаты для экспорта',
+        extra: 'выбрано лишнее',
+        missing: 'выбраны не все',
+      },
+    },
+  },
+};
+
+// Глава 3, часть 2: чаты атаки в Телеграме сеснея (modules/girls.js). Девочки — data/girls.js
+export const girlsTexts = {
+  gone: 'Удалённый аккаунт',
+  started: '{name} запустила бота',                // строка посреди её чата
+  bot: {
+    hello: 'Бот {bot} готов к работе. Ссылка для друзей: {link}',
+    started: '▶ {nick} запустила бота',
+    owner: '★ {nick} передала права владельца',
+    gone: '✕ аккаунт {nick} удалён · жалоб: {count}',
+  },
+};
+
+// Глава 3, часть 2: вкладка «Телеграм» мастертула — Снос и Докс (modules/telegram.js, snos.js, dox.js)
+export const tgToolTexts = {
+  sections: 'Разделы',
+  empty: 'ВЫБЕРИ РАЗДЕЛ',
+  locked: 'раздел пока закрыт',
+  snos: {
+    title: 'Снос',
+    subtitle: 'снос аккаунтов · жалобы через бота',
+    list: 'Запустили бота',
+    noBot: 'сначала бот — без него не снести',
+    waiting: 'пока никто. Скинь им ссылку на бота из Телеграма сеснея',
+    nobody: 'кто запустит бота — появится слева',
+    gone: 'Удалённый аккаунт',
+    status: {
+      new: 'написала', linked: 'ссылка ушла', started: 'запустила бота', owner: 'бот — владелец', gone: 'снесена',
+    },
+    bot: {
+      none: 'Бота пока нет.',
+      create: 'Создать бота',
+      label: 'Имя бота',
+      submit: 'Создать',
+      creating: 'создаётся…',
+      online: 'в сети · {link}',
+      empty: 'впиши имя бота',
+      chars: 'только латиница, цифры и _',
+      suffix: 'имя бота должно кончаться на bot',
+      short: 'слишком коротко',
+    },
+    owner: { button: 'Сделать владельцем', doneButton: '✓ бот — владелец', busyTitle: 'владелица сейчас: {name}' },
+    remove: { button: 'Снести аккаунт', meter: 'жалоб отправлено' },
+    createRun: {
+      idle: 'ожидает',
+      title: 'создание бота {bot}',
+      done: '{bot} в сети',
+      stages: ['регистрация', 'токен', 'команды', 'запуск'],
+    },
+    ownerRun: {
+      idle: 'выбери: права или снос',
+      title: 'передача прав: {nick} → {bot}',
+      done: '{bot} — владелец',
+      stages: ['запрос', 'подтверждение', 'передача', 'готово'],
+    },
+    removeRun: {
+      idle: 'выбери: права или снос',
+      title: 'снос: {nick}',
+      done: 'аккаунт удалён',
+      line: 'жалоба #{n} отправлена · {reason}',
+      total: 'жалоб отправлено: {count}',
+      stages: ['жалобы', 'модерация', 'удаление'],
+    },
+  },
+  dox: {
+    title: 'Докс',
+    subtitle: 'пробив по переписке · всё, что они оставили',
+    drop: 'Перетащи export.json сюда или',
+    pick: 'выбери',
+    pickEmpty: 'в «Загрузках» станции пока пусто',
+    foreign: 'чужие файлы не берём — только со станции',
+    file: 'Файл',
+    noFile: 'пока пусто',
+    fileNote: '{size} · чатов: {chats}',
+    start: 'Пробить',
+    doneButton: 'Пробито',
+    output: 'Результаты',
+    idle: 'загрузи export.json, чтобы начать',
+    ready: 'файл загружен · жми «Пробить»',
+    searching: 'поиск: {nick}',
+    found: 'найдена: {name}',
+    run: {
+      idle: 'ожидает',
+      stages: ['сессии', 'IP', 'геолокация', 'провайдер'],
+    },
+    rows: {
+      nick: 'ник',
+      old: 'старый ник',
+      name: 'имя',
+      ip: 'IP',
+      city: 'город',
+      coords: 'координаты',
+      provider: 'провайдер',
+    },
   },
 };
 
@@ -2622,6 +3321,8 @@ export const decryptTexts = {
   restore: 'Восстановить',
   restored: 'восстановлен',
   decode: 'Расшифровать',
+  decoding: 'расшифровка…',
+  cut: 'процесс прерван',
   output: 'Вывод',
   idle: 'загрузи файл, чтобы начать',
   ready: 'файл загружен · жми «Анализ»',

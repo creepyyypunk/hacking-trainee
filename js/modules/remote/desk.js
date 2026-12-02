@@ -4,6 +4,8 @@
 // развернули — вкладка закрывается. Вернуться: плашка (если свёрнут) или «Войти» у доксер-станции на карте —
 // после отключения это короткое CRT-включение.
 // Что есть на столе, решает сценарий — state.remote в setup шага (поля — core.js).
+// Глава 3: стол сам не разворачивается — ни ради сообщений девочек, ни ради восстановленной истории. Игрок видит
+// уведомления и бейджи и идёт сам (клик по уведомлению — тоже его действие).
 
 import { emit, on } from '../../bus.js';
 import {
@@ -11,7 +13,7 @@ import {
 } from '../../clock.js';
 import { closeTab, freezeTabs } from '../../desktop.js';
 import { crtOn } from '../../effects.js';
-import { REMOTE_TIMING as T } from '../../remote-config.js';
+import { GIRLS_TIMING, REMOTE_TIMING as T } from '../../remote-config.js';
 import { compute } from '../../sandy.js';
 import { play } from '../../sound.js';
 import { remoteTexts as TEXT } from '../../story.js';
@@ -23,8 +25,13 @@ import {
 import { explorerApp, getScanView, resetExplorer } from './explorer.js';
 import { icon } from './icons.js';
 import { docApp, docName, notepadApp } from './notepad.js';
+import {
+  markRead, playAlts, playArrive, state as girls, subscribe, unreadTotal,
+} from '../girls.js';
 import { createSparkles } from './sparkles.js';
-import { playRestore, resetTelegram, telegramApp } from './telegram.js';
+import {
+  openChat, playRestore, resetTelegram, showToast, telegramApp,
+} from './telegram.js';
 
 // Закреплены на панели задач; остальные окна (фото, «папка зашифрована») появляются справа от них
 const PINNED = ['explorer', 'notepad', 'telegram'];
@@ -44,6 +51,8 @@ let pill = null;    // плашка свёрнутого стола в шапк�
 let stopClock = null;
 let storySeen = {}; // эти поля в setup прошлого шага
 let connecting = false; // идёт переподключение
+let exportedSeen = false; // export.json уже был в «Загрузках»: проводник перерисовываем, только когда он появился
+let stopWaiting = null;   // восстановленная история ждёт, когда стол окажется на экране: отписка
 
 export function initRemote() {
   registerApp('explorer', explorerApp);
@@ -55,13 +64,18 @@ export function initRemote() {
   on('remote:play:connect', playConnect);
   on('remote:play:scan', playScan);
   on('remote:play:restore', playRestoreScene);
+  // Глава 3, часть 2: девочки пишут сеснею, потом — со вторых аккаунтов
+  on('girls:play:arrive', playArrive);
+  on('girls:play:alts', playAltsLater);
+  on('tg:incoming', onIncoming);
+  subscribe(onGirlsChange);
   on('map:enter:station', reconnect); // «Войти» на станции остаётся навсегда
   on('*', (name) => {
     if (name.startsWith('tab:open:') && frame && state.view === 'full') minimize();
   });
 
   pill = document.getElementById('remote-pill');
-  pill.innerHTML = `${icon('expand')}<span>${TEXT.pill}</span>`;
+  pill.innerHTML = `${icon('expand')}<span>${TEXT.pill}</span><span class="rd-badge" hidden></span>`;
   pill.addEventListener('click', restore);
   window.addEventListener('resize', clampWindows);
 }
@@ -91,7 +105,11 @@ export function reset() {
   resetTelegram();
   storySeen = {};
   connecting = false;
+  exportedSeen = false;
+  stopWaiting?.();
+  stopWaiting = null;
   pill.hidden = true;
+  refreshBadges();
 }
 
 // remote — правка состояния: чего в ней нет, остаётся как было
@@ -263,6 +281,7 @@ function refreshTaskbar() {
   if (!frame) return;
   const extra = state.windows.filter((id) => !PINNED.includes(id));
   frame.apps.replaceChildren(...[...PINNED, ...extra].map(createAppButton));
+  refreshBadges();
 }
 
 function createAppButton(id) {
@@ -279,8 +298,19 @@ function createAppButton(id) {
   button.title = label;
   button.setAttribute('aria-label', label);
   button.innerHTML = icon(APP_ICONS[kind]);
+  if (id === 'telegram') button.insertAdjacentHTML('beforeend', '<span class="rd-badge" hidden></span>');
   button.addEventListener('click', () => onAppClick(id));
   return button;
+}
+
+// Непрочитанные в чатах атаки — бейджем на значке Телеграма и на плашке свёрнутого стола
+function refreshBadges() {
+  const count = unreadTotal();
+  const badges = [pill?.querySelector('.rd-badge'), document.getElementById('rd-app-telegram')?.querySelector('.rd-badge')];
+  for (const badge of badges.filter(Boolean)) {
+    badge.hidden = !count;
+    badge.textContent = count > 9 ? '9+' : String(count);
+  }
 }
 
 // Как в настоящей панели задач: открыть, свернуть, поднять
@@ -367,13 +397,73 @@ async function playScan() {
   emit('remote:scan:done');
 }
 
-// Глава 3: история Телеграма восстановлена из кэша — стол разворачивается, чаты проявляются по очереди
+// ---------- Глава 3, часть 2: атака девочек ----------
+
+// Модель поменялась: Телеграм и бейджи перерисовываются всегда, проводник — когда появился export.json
+function onGirlsChange() {
+  render('telegram');
+  refreshBadges();
+  if (girls.exported !== exportedSeen) {
+    exportedSeen = girls.exported;
+    render('explorer');
+  }
+}
+
+// Все снесены — пара секунд тишины, потом пишут со вторых аккаунтов
+async function playAltsLater() {
+  const [from, to] = GIRLS_TIMING.altsDelay;
+  await wait(from + Math.random() * (to - from));
+  await playAlts();
+}
+
+// Пришло сообщение: уведомление справа снизу — на столе, если он на экране, иначе поверх мастертула.
+// Этот чат и так открыт перед глазами — уведомление не нужно, и сообщение сразу прочитано
+function onIncoming(message) {
+  const onDesk = Boolean(frame) && !isAway();
+  if (onDesk && state.chat === message.chat && isWinShown('telegram')) {
+    markRead(message.chat);
+    return;
+  }
+  showToast(message, {
+    host: onDesk ? frame.el.querySelector('.rd-screen') : document.getElementById('workspace'),
+    onDesk,
+    open: () => openFromToast(message.chat),
+  });
+}
+
+// Клик по уведомлению — действие игрока: стол на экран (свёрнут — развернуть, отключён — переподключиться),
+// Телеграм наверх, нужный чат открыт
+function openFromToast(chat) {
+  if (!frame || isBusy() || connecting) return;
+  if (state.view === 'mini') restore();
+  else if (state.view === 'off') reconnect();
+  openApp('telegram');
+  openChat(chat);
+}
+
+// Ждём, пока стол окажется на экране (развернули или переподключились)
+function untilShown() {
+  return new Promise((resolve) => {
+    const done = () => {
+      if (isAway()) return;
+      stopWaiting();
+      resolve();
+    };
+    const offs = ['remote:restore', 'remote:reconnect'].map((name) => on(name, done));
+    stopWaiting = () => {
+      offs.forEach((stop) => stop());
+      stopWaiting = null;
+    };
+  });
+}
+
+// Глава 3: история Телеграма восстановлена из кэша — чаты проявляются по очереди. Стола не видно — сцена ждёт,
+// пока игрок сам к нему вернётся (Сэнди зовёт: tg:restore:wait)
 async function playRestoreScene() {
   if (!frame) return;
-  if (state.view !== 'full') {
-    state.view = 'full';
-    setView('full');
-    clampWindows();
+  if (isAway()) {
+    emit('tg:restore:wait');
+    await untilShown();
   }
   openApp('telegram', { silent: true });
   setBusy(true);

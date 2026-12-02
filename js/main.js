@@ -10,6 +10,7 @@ import { initMap } from './modules/map.js';
 import { initPhone } from './modules/phone.js';
 import { initRemote } from './modules/remote/desk.js';
 import { initScout } from './modules/scout.js';
+import { initTelegramTool } from './modules/telegram.js';
 import { initSandy } from './sandy.js';
 import { handleReset, migrateSave } from './store.js';
 
@@ -27,6 +28,7 @@ async function start() {
   initScout();
   initBuilder();
   initDecrypt();
+  initTelegramTool(); // до initCards: карточки докса восстанавливаются вместе с остальными
   initRemote();
   initCards();
   initSandy();

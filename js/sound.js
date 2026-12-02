@@ -1,5 +1,5 @@
 // Звуки: тихие и мягкие, синтез через Web Audio API.
-// Любой звук можно заменить файлом assets/sounds/<имя>.mp3 (key, dot, confirm, error):
+// Любой звук можно заменить файлом assets/sounds/<имя>.mp3 (key, dot, confirm, error, notify):
 // если файл есть — играет он, если нет — синтез из SYNTH.
 
 const STORAGE_KEY = 'hacking-trainee:sound';
@@ -30,6 +30,12 @@ const SYNTH = {
   // Ошибка: низкий и короткий
   error(audio, out, t) {
     tone(audio, out, t, { freq: 175, freqTo: 140, type: 'triangle', length: 0.22, volume: 0.45, attack: 0.01 });
+  },
+
+  // Уведомление мессенджера: короткий мягкий «дзынь» из двух нот вниз
+  notify(audio, out, t) {
+    tone(audio, out, t, { freq: 880, length: 0.28, volume: 0.16, attack: 0.01 });
+    tone(audio, out, t + 0.08, { freq: 659.25, length: 0.45, volume: 0.16, attack: 0.01 });
   },
 };
 

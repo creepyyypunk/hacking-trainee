@@ -1,14 +1,18 @@
 // Телеграм на столе сеснея (глава 3). Свой вид мессенджера, без логотипов. Всё бутафория.
 // Экраны: «Вы не вошли» → номер (сверяется с конфигом доксер-телефона) → код из перехваченной SMS (modules/phone.js) →
 // секретный аккаунт. Переписки — data/chats.js; пока история не восстановлена из кэша — «История очищена».
-// Подписи — remoteTexts.telegram в story.js, тайминги — TG_TIMING в remote-config.js.
+// Часть 2: сверху списка — чаты атаки (modules/girls.js): девочки, бот, вторые аккаунты; уведомления о новых
+// сообщениях справа снизу (на столе или поверх мастертула — решает desk.js); «Выбрать» → экспорт переписок вторых
+// аккаунтов в export.json («Загрузки»).
+// Подписи — remoteTexts.telegram в story.js, тайминги — TG_TIMING и GIRLS_TIMING в remote-config.js.
 
 import { emit } from '../../bus.js';
-import { wait } from '../../clock.js';
-import { CHATS, getChat, KEY_CHAT } from '../../data/chats.js';
+import { after, animate, wait } from '../../clock.js';
+import { CHATS, getChat as getOldChat, KEY_CHAT } from '../../data/chats.js';
+import { GIRLS } from '../../data/girls.js';
 import { BROKEN } from '../../data/notes.js';
 import { decryptText, shake } from '../../effects.js';
-import { TG_TIMING as T } from '../../remote-config.js';
+import { GIRLS_TIMING as G, TG_TIMING as T } from '../../remote-config.js';
 import { compute } from '../../sandy.js';
 import { createSmear } from '../../smear.js';
 import { play } from '../../sound.js';
@@ -16,9 +20,14 @@ import { remoteTexts } from '../../story.js';
 import { fillText } from '../../text.js';
 import { hasFile, sendToDecrypt } from '../decrypt.js';
 import {
+  ALT_CHATS, canExport, draftFor, getChat as getAttackChat, hasBot, listChats, markRead, sendLink, setExported,
+} from '../girls.js';
+import {
   dropToast, lastCode, phoneNumber, requestSms,
 } from '../phone.js';
-import { render as renderWin, state } from './core.js';
+import {
+  openApp, render as renderWin, state,
+} from './core.js';
 import { icon } from './icons.js';
 
 const TEXT = remoteTexts.telegram;
@@ -32,12 +41,28 @@ const form = emptyForm();
 const scrolls = new Map(); // чат → где его пролистали
 const restored = new Set(); // чаты, которые идущая сцена уже восстановила
 let restoring = false;
+// Глава 3, часть 2: выбор чатов для экспорта
+let picking = null;    // null — режим выключен; иначе Set отмеченных чатов
+let pickHint = '';
+let exporting = false; // идёт экспорт выбранных
+let toasts = [];       // уведомления о сообщениях: { el, stop }
+const drafts = new Map(); // чат девочки → набранное в поле ввода (и где стоял курсор): { text, caret }
 
 export function resetTelegram() {
   Object.assign(form, emptyForm());
   scrolls.clear();
   restored.clear();
   restoring = false;
+  picking = null;
+  pickHint = '';
+  exporting = false;
+  toasts.forEach(({ el, stop }) => {
+    stop();
+    el.remove();
+  });
+  toasts = [];
+  document.querySelectorAll('.tg-toasts').forEach((box) => box.remove());
+  drafts.clear();
 }
 
 export const telegramApp = {
@@ -51,7 +76,9 @@ export const telegramApp = {
 };
 
 const winEl = () => document.querySelector('.rw[data-app="telegram"]');
-const isRestored = (id) => state.history === 'restored' || restored.has(id);
+const isRestored = (id) => state.history === 'restored' || restored.has(id) || Boolean(getAttackChat(id));
+// Чаты атаки (girls.js) — свои, остальные — из data/chats
+const chatOf = (id) => getAttackChat(id) ?? getOldChat(id);
 const digitsOf = (text) => text.replace(/\D/g, '');
 
 // +7 955…, 8 955…, 955… — всё один номер
@@ -261,68 +288,115 @@ function renderMessenger(body) {
     </div>`;
   const root = body.querySelector('.tgm');
   root.classList.toggle('is-restoring', restoring);
-  root.inert = restoring;
+  root.classList.toggle('is-picking', Boolean(picking));
+  root.inert = restoring || exporting;
   root.querySelector('.tgm-ava.is-me').textContent = TEXT.me.letter;
   root.querySelector('.tgm-me-name').textContent = TEXT.me.name;
   const status = root.querySelector('.tgm-me-status');
   status.textContent = TEXT.me.status;
   status.dataset.text = TEXT.me.status;
+  addPickButton(root.querySelector('.tgm-me'));
 
+  // Свежие чаты атаки — наверху, под ними старые переписки
   const list = root.querySelector('.tgm-list');
-  CHATS.forEach((chat, i) => list.append(createItem(chat, i)));
+  listChats().forEach((chat) => list.append(createItem(chat, toneOf(chat))));
+  CHATS.forEach((chat) => list.append(createItem(chat, toneOf(chat))));
+  if (picking) root.querySelector('.tgm-side').append(createExportBar());
   fillChat(root.querySelector('.tgm-chat'));
 }
 
-const toneOf = (id) => Math.max(0, CHATS.findIndex((chat) => chat.id === id)) % TONES;
+// Цвет аватарки: старые чаты — по порядку, девочки — по своему номеру; бот и удалённые — свои
+function toneOf(chat) {
+  if (chat.gone) return 'gone';
+  if (chat.kind === 'bot') return 'bot';
+  if (chat.girl) return String(GIRLS.findIndex(({ id }) => id === chat.girl) % TONES);
+  return String(Math.max(0, CHATS.findIndex((item) => item.id === chat.id)) % TONES);
+}
 
-function createItem(chat, i) {
+function fillAva(ava, chat, tone) {
+  ava.dataset.tone = tone;
+  if (chat.kind === 'bot') ava.innerHTML = icon('bot');
+  else ava.textContent = chat.avatarLetter ?? chat.letter ?? '';
+}
+
+function createItem(chat, tone) {
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = `tgm-item ${chat.id === state.chat ? 'is-active' : ''}`;
+  button.className = `tgm-item ${chat.id === state.chat && !picking ? 'is-active' : ''} ${chat.gone ? 'is-gone' : ''}`;
   button.dataset.chat = chat.id;
+  button.dataset.kind = chat.kind ?? 'old';
   button.innerHTML = `
-    <span class="tgm-ava" data-tone="${i % TONES}"></span>
+    <span class="tgm-check" aria-hidden="true"></span>
+    <span class="tgm-ava"></span>
     <span class="tgm-item-main">
       <span class="tgm-item-top"><span class="tgm-item-title"></span><span class="tgm-item-time"></span></span>
-      <span class="tgm-item-preview"></span>
+      <span class="tgm-item-bottom"><span class="tgm-item-preview"></span><span class="tgm-badge" hidden></span></span>
     </span>`;
-  button.querySelector('.tgm-ava').textContent = chat.avatarLetter;
-  button.querySelector('.tgm-item-title').textContent = chat.title;
+  fillAva(button.querySelector('.tgm-ava'), chat, tone);
+  const title = button.querySelector('.tgm-item-title');
+  title.textContent = chat.title;
+  if (chat.gone) {
+    title.classList.add('glitch-soft');
+    title.dataset.text = chat.title;
+  }
   const last = chat.messages.at(-1);
   const preview = button.querySelector('.tgm-item-preview');
   if (isRestored(chat.id) && last) {
-    button.querySelector('.tgm-item-time').textContent = shortDate(last.date);
+    button.querySelector('.tgm-item-time').textContent = chat.kind ? last.date.slice(11, 16) : shortDate(last.date);
     preview.textContent = previewOf(last);
   } else {
     preview.textContent = TEXT.cleared;
     preview.classList.add('is-cleared');
   }
-  button.addEventListener('click', () => openChat(chat.id));
+  const badge = button.querySelector('.tgm-badge');
+  if (chat.unread) {
+    badge.hidden = false;
+    badge.textContent = String(chat.unread);
+  }
+  if (picking) {
+    button.setAttribute('aria-pressed', String(picking.has(chat.id)));
+    button.classList.toggle('is-picked', picking.has(chat.id));
+  }
+  button.addEventListener('click', () => (picking ? togglePick(chat.id) : openChat(chat.id)));
   return button;
 }
 
 function previewOf(message) {
+  if (message.service) return message.text;
   const text = message.broken ? TEXT.unrestored : message.text.replaceAll(BROKEN, '▓▓');
   return message.from === 'me' ? `${TEXT.you} ${text}` : text;
 }
 
+// Подпись под именем в шапке чата
+function subOf(chat) {
+  if (chat.gone) return TEXT.attack.goneSub;
+  if (chat.kind === 'bot') return TEXT.attack.botSub;
+  if (chat.kind) return TEXT.attack.online;
+  return TEXT.seen;
+}
+
 function fillChat(pane) {
-  const chat = getChat(state.chat);
-  if (!chat) {
-    addText(pane, 'p', 'tgm-pick', TEXT.pick);
+  const chat = chatOf(state.chat);
+  if (!chat || picking) {
+    addText(pane, 'p', 'tgm-pick', picking ? TEXT.attack.pickHelp : TEXT.pick);
     return;
   }
   pane.innerHTML = `
     <header class="tgm-head">
       <span class="tgm-ava"></span>
-      <span class="tgm-head-text"><span class="tgm-head-title"></span><span class="tgm-head-sub">${TEXT.seen}</span></span>
+      <span class="tgm-head-text"><span class="tgm-head-title"></span><span class="tgm-head-sub"></span></span>
     </header>
     <div class="tgm-msgs"></div>
-    <footer class="tgm-input"><input class="input" type="text" disabled placeholder="${TEXT.input}" aria-label="${TEXT.input}"></footer>`;
-  const ava = pane.querySelector('.tgm-ava');
-  ava.textContent = chat.avatarLetter;
-  ava.dataset.tone = toneOf(chat.id);
-  pane.querySelector('.tgm-head-title').textContent = chat.title;
+    <footer class="tgm-input"></footer>`;
+  fillAva(pane.querySelector('.tgm-ava'), chat, toneOf(chat));
+  const title = pane.querySelector('.tgm-head-title');
+  title.textContent = chat.title;
+  if (chat.gone) {
+    title.classList.add('glitch-soft');
+    title.dataset.text = chat.title;
+  }
+  pane.querySelector('.tgm-head-sub').textContent = subOf(chat);
+  fillFooter(pane.querySelector('.tgm-input'), chat);
 
   const msgs = pane.querySelector('.tgm-msgs');
   if (!isRestored(chat.id)) {
@@ -338,14 +412,83 @@ function fillChat(pane) {
     }
     msgs.append(createMessage(message));
   }
-  // Как в настоящем мессенджере: открылся внизу, а вернулась — там, где была. Чат с ключом — сразу на ключе
+  // Как в настоящем мессенджере: открылся внизу, а вернулась — там, где была. Чат с ключом — сразу на ключе.
+  // Свежие чаты атаки — всегда внизу: там новые сообщения
   const key = msgs.querySelector('.tgm-msg.is-key');
   const start = key ? key.offsetTop - (msgs.clientHeight - key.offsetHeight) / 2 : msgs.scrollHeight;
-  msgs.scrollTop = scrolls.get(chat.id) ?? start;
+  msgs.scrollTop = chat.kind ? msgs.scrollHeight : (scrolls.get(chat.id) ?? start);
   msgs.addEventListener('scroll', () => scrolls.set(chat.id, msgs.scrollTop), { passive: true });
 }
 
+// Внизу чата: поле (неактивное), «аккаунт удалён» или — девочке, когда бот готов, — живое поле:
+// «Отправить ссылку на бота» вставляет туда готовое сообщение от лица сеснея, его можно переписать и отправить
+function fillFooter(footer, chat) {
+  if (chat.gone) {
+    addText(footer, 'p', 'tgm-input-note', TEXT.attack.goneInput);
+    return;
+  }
+  if (chat.kind === 'girl' && chat.status === 'new' && hasBot()) {
+    fillCompose(footer, chat);
+    return;
+  }
+  footer.innerHTML = `<input class="input" type="text" disabled placeholder="${TEXT.input}" aria-label="${TEXT.input}">`;
+}
+
+function fillCompose(footer, chat) {
+  footer.classList.add('is-compose');
+  footer.innerHTML = `
+    <button class="rd-action is-accent tgm-link-btn" id="tg-send-link" type="button" data-action="send-link">${icon('bot')}<span></span></button>
+    <form class="tgm-compose" novalidate autocomplete="off">
+      <input class="input" id="tg-msg" type="text" maxlength="300" spellcheck="false" autocomplete="off">
+      <button class="tgm-send-btn" id="tg-send" type="submit">${icon('send')}</button>
+    </form>`;
+  footer.querySelector('#tg-send-link span').textContent = TEXT.attack.sendLink;
+  const input = footer.querySelector('#tg-msg');
+  const send = footer.querySelector('#tg-send');
+  input.placeholder = TEXT.input;
+  input.setAttribute('aria-label', TEXT.input);
+  send.setAttribute('aria-label', TEXT.attack.send);
+  send.title = TEXT.attack.send;
+  // Перерисовка (пришёл чей-то ответ) не теряет набранное и место курсора: core.render вернёт фокус по id
+  const draft = drafts.get(chat.id);
+  if (draft) {
+    input.value = draft.text;
+    input.setSelectionRange(draft.caret, draft.caret);
+  }
+  const remember = () => drafts.set(chat.id, { text: input.value, caret: input.selectionStart ?? input.value.length });
+  input.addEventListener('input', remember);
+  input.addEventListener('keyup', remember);
+  input.addEventListener('pointerup', remember);
+
+  footer.querySelector('#tg-send-link').addEventListener('click', () => {
+    play('key');
+    input.value = draftFor(chat.girl);
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    remember();
+    emit('tg:draft', { name: chat.title });
+  });
+  footer.querySelector('form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const result = sendLink(chat.girl, input.value);
+    if (result === 'ok') {
+      play('key');
+      drafts.delete(chat.id);
+      return;
+    }
+    play('error');
+    shake(footer.querySelector('form'), 4, T.shake);
+    emit(`tg:link:${result}`, { name: chat.title });
+  });
+}
+
 function createMessage(message) {
+  if (message.service) {
+    const el = document.createElement('p');
+    el.className = 'tgm-service';
+    el.textContent = message.text;
+    return el;
+  }
   const el = document.createElement('div');
   el.className = `tgm-msg is-${message.from === 'me' ? 'me' : 'them'}`;
   el.dataset.id = message.id;
@@ -365,6 +508,17 @@ function createMessage(message) {
     send.innerHTML = `${icon('send')}<span></span>`;
     send.querySelector('span').textContent = hasFile('key') ? TEXT.sent : TEXT.send;
     send.addEventListener('click', () => sendToDecrypt('key'));
+  } else if (message.link) {
+    // Текст сеснея, ссылка в нём — мятная
+    const p = addText(el, 'p', 'tgm-text', '');
+    const at = message.text.toLowerCase().indexOf(message.link.toLowerCase());
+    if (at < 0) {
+      p.textContent = message.text;
+    } else {
+      p.append(message.text.slice(0, at));
+      addText(p, 'span', 'tgm-link', message.text.slice(at, at + message.link.length));
+      p.append(message.text.slice(at + message.link.length));
+    }
   } else {
     fillParts(addText(el, 'p', 'tgm-text', ''), message.text);
   }
@@ -390,23 +544,168 @@ function onBroken(el) {
   emit('tg:broken');
 }
 
-function openChat(id) {
+export function openChat(id) {
   if (restoring) return;
+  const chat = chatOf(id);
   if (id === state.chat) { // уже открыт: не перерисовываем, но шаг, который ждёт ключ, не должен застрять
     if (id === KEY_CHAT && isRestored(id)) emit('tg:key:seen');
+    markRead(id);
     return;
   }
   play('key');
   state.chat = id;
   renderWin('telegram');
-  emit('tg:chat', { id, title: getChat(id)?.title });
+  markRead(id);
+  emit('tg:chat', { id, title: chat?.title, kind: chat?.kind ?? 'old' });
+  // Чаты атаки: у Сэнди на каждый своё. Девочка и её второй аккаунт — реакция именно на неё (tg:open:girl:<id>),
+  // а пока ей надо слать ссылку — подсказка про кнопку (tg:open:link)
+  if (chat?.kind) emit(`tg:open:${openKind(chat)}`, { name: chat.title });
   if (id === KEY_CHAT && isRestored(id)) emit('tg:key:seen');
+}
+
+function openKind(chat) {
+  if (chat.gone) return 'gone';
+  if (chat.kind === 'bot') return 'bot';
+  if (chat.kind === 'girl' && chat.status === 'new' && hasBot()) return 'link';
+  return `${chat.kind}:${chat.girl}`;
 }
 
 // «2024-11-02T23:31:00» → «2 ноября»
 const DAY = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' });
 const dayLabel = (date) => DAY.format(new Date(`${date.slice(0, 10)}T12:00:00`)); // полдень: без сдвига поясов
 const shortDate = (date) => `${date.slice(8, 10)}.${date.slice(5, 7)}`;
+
+// ---------- Экспорт выбранных чатов (глава 3, часть 2) ----------
+
+// «Выбрать» в шапке — когда все написали со вторых аккаунтов и их переписки ещё не выгружены
+function addPickButton(header) {
+  if (!canExport() && !picking) return;
+  const button = addText(header, 'button', 'rd-action tgm-tool', '');
+  button.type = 'button';
+  button.dataset.action = 'pick';
+  button.textContent = picking ? TEXT.attack.cancel : TEXT.attack.pick;
+  button.addEventListener('click', () => {
+    play('key');
+    picking = picking ? null : new Set();
+    pickHint = '';
+    renderWin('telegram');
+    emit(picking ? 'tg:pick:on' : 'tg:pick:off');
+  });
+}
+
+function togglePick(id) {
+  play('key');
+  if (picking.has(id)) picking.delete(id);
+  else picking.add(id);
+  pickHint = '';
+  renderWin('telegram');
+}
+
+function createExportBar() {
+  const bar = document.createElement('div');
+  bar.className = 'tgm-export';
+  bar.innerHTML = `
+    <p class="tgm-export-count"></p>
+    <p class="tgm-export-hint" aria-live="polite"></p>
+    <div class="run-bar" hidden><div class="run-fill"></div></div>
+    <button class="rd-action is-accent" id="tg-export" type="button">${icon('download')}<span></span></button>`;
+  bar.querySelector('.tgm-export-count').textContent = fillText(TEXT.attack.picked, { count: picking.size });
+  bar.querySelector('.tgm-export-hint').textContent = pickHint;
+  const button = bar.querySelector('button');
+  button.querySelector('span').textContent = exporting ? TEXT.attack.exporting : TEXT.attack.export;
+  button.disabled = exporting;
+  button.addEventListener('click', exportPicked);
+  return bar;
+}
+
+// Нужны ровно чаты вторых аккаунтов: лишнее или не всё — Сэнди ругается
+function exportPicked() {
+  if (!picking || exporting) return;
+  const picked = [...picking];
+  let problem = null;
+  if (!picked.length) problem = 'empty';
+  else if (picked.some((id) => !ALT_CHATS.includes(id))) problem = 'extra';
+  else if (picked.length < ALT_CHATS.length) problem = 'missing';
+  if (problem) {
+    pickHint = TEXT.attack.hints[problem];
+    renderWin('telegram');
+    const bar = winEl()?.querySelector('.tgm-export');
+    if (bar) shake(bar, 4, T.shake);
+    play('error');
+    emit(`tg:export:${problem}`);
+    return;
+  }
+  playExport();
+}
+
+async function playExport() {
+  exporting = true;
+  pickHint = '';
+  renderWin('telegram');
+  play('dot');
+  const bar = winEl()?.querySelector('.tgm-export');
+  const fill = bar?.querySelector('.run-fill');
+  if (fill) {
+    fill.parentElement.hidden = false;
+    fill.style.transform = 'scaleX(1)';
+    animate(fill, { transform: ['scaleX(0)', 'scaleX(1)'] }, { duration: G.exportMs, easing: 'linear' });
+  }
+  await wait(G.exportMs);
+  exporting = false;
+  picking = null;
+  setExported(); // перерисует окно
+  play('confirm');
+  // Файл — в «Загрузках»: проводник открывается прямо там
+  state.folder = 'downloads';
+  openApp('explorer', { silent: true });
+  const row = document.querySelector('.rw[data-app="explorer"] .fx-item[data-id="export"]');
+  const mint = (alpha) => `rgb(124 224 195 / ${alpha})`;
+  if (row) animate(row, { backgroundColor: [mint(0.3), mint(0)] }, { duration: 1400, easing: 'ease-out' });
+  emit('tg:exported');
+}
+
+// ---------- Уведомления о сообщениях ----------
+
+// Пришло сообщение (girls.js шлёт tg:incoming, desk.js решает где): справа снизу — на столе над панелью задач
+// (onDesk) или поверх мастертула. Аватар-буква, ник, начало сообщения; гаснет само. Клик — open (стол и этот чат)
+export function showToast({
+  chat, title, nick, letter, text,
+}, { host, onDesk, open }) {
+  if (!host) return;
+  const box = host.querySelector(':scope > .tg-toasts') ?? addText(host, 'div', `tg-toasts ${onDesk ? '' : 'is-tool'}`, '');
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.className = 'tg-toast';
+  el.dataset.chat = chat;
+  el.innerHTML = `
+    <span class="tgm-ava"></span>
+    <span class="tg-toast-main">
+      <span class="tg-toast-app">${icon('telegram')}<span></span></span>
+      <span class="tg-toast-title"></span>
+      <span class="tg-toast-text"></span>
+    </span>`;
+  const info = getAttackChat(chat) ?? { letter, kind: 'girl' };
+  fillAva(el.querySelector('.tgm-ava'), info, toneOf(info));
+  el.querySelector('.tg-toast-app span').textContent = onDesk ? TEXT.title : TEXT.attack.toastFrom;
+  el.querySelector('.tg-toast-title').textContent = nick ?? title;
+  el.querySelector('.tg-toast-text').textContent = text;
+  el.addEventListener('click', () => {
+    dropPreview(el);
+    open();
+  });
+  box.append(el);
+  const toast = { el, stop: after(G.toast, () => dropPreview(el)) };
+  toasts.push(toast);
+  while (toasts.length > G.toasts) dropPreview(toasts[0].el);
+}
+
+function dropPreview(el) {
+  const toast = toasts.find((item) => item.el === el);
+  if (!toast) return;
+  toast.stop();
+  toast.el.remove();
+  toasts = toasts.filter((item) => item !== toast);
+}
 
 // ---------- Восстановление истории ----------
 

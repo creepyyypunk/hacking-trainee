@@ -192,8 +192,10 @@ export async function endScript({ stay = false } = {}) {
   scriptActive = false;
 }
 
-// Завершается, когда игрок нажал «дальше» или выбрал вариант
-export async function sayScript({ choice, hint, spotlight, ...raw }) {
+// Завершается, когда игрок нажал «дальше» или выбрал вариант. onStart — в момент, когда началась печать
+export async function sayScript({
+  choice, hint, spotlight, onStart, ...raw
+}) {
   const line = toLine(raw);
   const id = nextTask();
   hideBody();
@@ -207,6 +209,7 @@ export async function sayScript({ choice, hint, spotlight, ...raw }) {
     if (place) await moveTo(place, line);
   }
 
+  onStart?.();
   await typeLine(id);
 
   if (choice) {
@@ -241,11 +244,12 @@ const holdMs = (line, short) => (short
 // Сюжетная реплика. Завершается, когда её показали и выдержали (или клик по Сэнди — «дальше»),
 // а со сменой шага — сразу (dropStory). hasNext() → true, когда за ней в очереди ещё что-то: тогда держится
 // меньше и не гаснет. spot — место шага: прерванную реплику без anchor договаривает там.
-export function say(raw, { hasNext, spot: home } = {}) {
+// onStart — когда реплика начала печататься (зовётся при каждом показе: после реакции она печатается заново)
+export function say(raw, { hasNext, spot: home, onStart } = {}) {
   dropStory();
   return new Promise((resolve) => {
     story = {
-      raw, line: toLine(raw), spot: home, hasNext: hasNext ?? (() => false), resolve, phase: 'wait', shown: false,
+      raw, line: toLine(raw), spot: home, hasNext: hasNext ?? (() => false), resolve, phase: 'wait', shown: false, onStart,
     };
     runStory(story);
   });
@@ -271,7 +275,7 @@ async function runStory(item) {
   const target = item.line.anchor || !item.shown || !item.spot?.anchor ? item.line : item.spot;
   item.shown = true;
   item.phase = 'move';
-  if (!(await present(item.line, id, target))) return;
+  if (!(await present(item.line, id, target, item.onStart))) return;
   item.phase = 'hold';
   const short = item.hasNext();
   await hold(holdMs(item.line, short));
@@ -303,8 +307,8 @@ async function runReaction(item) {
   await fadeAway(id);
 }
 
-// Переезд к цели (если есть), эмоция, печать. false — пока шли, реплику заменили
-async function present(line, id, target) {
+// Переезд к цели (если есть), эмоция, печать. false — пока шли, реплику заменили. started — печать началась
+async function present(line, id, target, started) {
   if (target?.anchor) {
     hideBody();
     await goTo(target);
@@ -313,6 +317,7 @@ async function present(line, id, target) {
   resetBody();
   setEmotion(line.emotion);
   prepareText(line.text);
+  started?.();
   await typeLine(id);
   return id === task;
 }
@@ -374,6 +379,9 @@ export const isSaying = (raw) => !body.hidden && said?.raw === raw && said.id ==
 
 // Есть недоговорённая сюжетная реплика (для отладчика)
 export const hasStory = () => Boolean(story);
+
+// Занята: идёт script, «вычисление» или сюжетная реплика ещё не договорена. Очередь реакций движка ждёт этого
+export const isBusy = () => scriptActive || Boolean(computing) || Boolean(story);
 
 // ---------- «Вычисляет» ----------
 

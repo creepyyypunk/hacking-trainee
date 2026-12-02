@@ -84,7 +84,7 @@
 }
 .tgm-search .rd-icon { width: 14px; height: 14px; }
 
-.tgm-list { flex: 1; min-height: 0; padding: 0 6px 8px; overflow-y: auto; scrollbar-color: var(--line) transparent; scrollbar-width: thin; }
+.tgm-list { flex: 1; min-height: 0; padding: 0 6px 8px; overflow-x: hidden; overflow-y: auto; scrollbar-color: var(--line) transparent; scrollbar-width: thin; }
 .tgm-item {
   display: flex;
   align-items: center;
@@ -212,3 +212,133 @@
 /* Восстановление: сообщения проявляются */
 .tgm.is-restoring .tgm-msg, .tgm.is-restoring .tgm-day { animation: tgm-in calc(.35s * var(--time)) ease-out; }
 @keyframes tgm-in { from { opacity: 0; } }
+
+/* ---------- Глава 3, часть 2: девочки, бот, экспорт ---------- */
+
+/* Аватарки: бот — мятный, удалённый аккаунт — серый */
+.tgm-ava[data-tone="bot"] { background: rgb(124 224 195 / .14); border: 1px solid rgb(124 224 195 / .5); color: var(--accent); }
+.tgm-ava[data-tone="bot"] .rd-icon { width: 18px; height: 18px; }
+.tgm-ava[data-tone="gone"] { background: #3A3D42; }
+
+/* Удалённый аккаунт: серое имя с лёгким глитчем */
+.tgm-item.is-gone .tgm-item-title, .tgm-head-title.glitch-soft { justify-self: start; color: var(--muted); }
+.tgm-item.is-gone .tgm-item-title { overflow: visible; }
+.tgm-item.is-gone .tgm-item-preview { color: var(--dim); }
+
+/* Непрочитанные */
+.tgm-item-bottom { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tgm-item-bottom .tgm-item-preview { flex: 1; }
+.tgm-badge {
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  background: var(--accent);
+  border-radius: 9px;
+  color: #121315;
+  font: 600 10.5px/18px var(--mono);
+  text-align: center;
+}
+.tgm-item:has(.tgm-badge:not([hidden])) .tgm-item-preview { color: var(--text-2); }
+.tgm-item:has(.tgm-badge:not([hidden])) .tgm-item-time { color: var(--accent); }
+
+/* Ссылка на бота и строка «запустила бота» */
+.tgm-link { color: var(--accent); font-family: var(--mono); text-decoration: underline; text-underline-offset: 3px; }
+.tgm-service {
+  flex: none;
+  align-self: center;
+  margin: 6px 0;
+  padding: 2px 10px;
+  background: rgb(124 224 195 / .08);
+  border-radius: 10px;
+  color: var(--accent);
+  font-size: 11px;
+}
+.tgm-input.is-compose { display: grid; gap: 8px; }
+.tgm-link-btn { justify-self: start; height: 28px; padding: 0 10px; font-size: 12px; }
+.tgm-compose { display: flex; gap: 8px; }
+.tgm-compose .input { flex: 1; min-width: 0; height: 34px; font: 400 12.5px var(--font); }
+.tgm-send-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  background: rgb(124 224 195 / .14);
+  border: 1px solid rgb(124 224 195 / .5);
+  border-radius: 50%;
+  color: var(--accent);
+  cursor: pointer;
+}
+.tgm-send-btn:hover { background: rgb(124 224 195 / .24); }
+.tgm-send-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tgm-send-btn .rd-icon { width: 16px; height: 16px; }
+.tgm-input-note { color: var(--dim); font-size: 12px; text-align: center; line-height: 34px; }
+
+/* Выбор чатов для экспорта */
+.tgm-tool { flex: none; height: 26px; margin-left: auto; padding: 0 8px; font-size: 11px; }
+.tgm-me:has(.tgm-tool) .tgm-me-status { white-space: nowrap; }
+.tgm-check {
+  display: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--line);
+  border-radius: 4px;
+}
+.tgm.is-picking .tgm-check { display: block; }
+.tgm-item.is-picked { background: rgb(124 224 195 / .08); }
+.tgm-item.is-picked .tgm-check {
+  background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23121315' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 8.5 2.5 2.5L12 5.5'/%3E%3C/svg%3E") center / 12px no-repeat;
+  border-color: var(--accent);
+}
+.tgm-export {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid #2A2D31;
+}
+.tgm-export-count { color: var(--muted); font: 400 11.5px var(--mono); }
+.tgm-export-hint { min-height: 15px; color: var(--danger); font-size: 11.5px; line-height: 15px; }
+.tgm-export-hint:empty { display: none; }
+.tgm-export .rd-action { justify-content: center; height: 32px; font-size: 12px; }
+
+/* Превью новых сообщений: справа снизу, над панелью задач */
+.tg-toasts {
+  position: absolute;
+  right: 14px;
+  bottom: 60px;
+  z-index: 2; /* поверх стола с окнами (.rd-desk) и панели задач */
+  display: grid;
+  gap: 8px;
+  width: 300px;
+  pointer-events: none;
+}
+.tg-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  background: rgb(28 30 34 / .92);
+  border: 1px solid rgb(255 255 255 / .08);
+  border-radius: 10px;
+  box-shadow: 0 12px 30px rgb(0 0 0 / .45);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+  backdrop-filter: blur(16px);
+  animation: tg-toast-in calc(.3s * var(--time)) ease-out;
+}
+.tg-toast:hover { border-color: rgb(124 224 195 / .4); }
+/* Стола не видно — уведомления поверх мастертула: окон разделов, стола и откреплённых карточек, под Сэнди */
+.tg-toasts.is-tool { right: 24px; bottom: 24px; z-index: 24; }
+.tg-toasts.is-tool .tg-toast { background: rgb(30 32 35 / .96); border-color: var(--border); }
+.tg-toast .tgm-ava { width: 34px; height: 34px; font-size: 13px; }
+.tg-toast-main { display: grid; flex: 1; gap: 1px; min-width: 0; }
+.tg-toast-app { display: flex; align-items: center; gap: 5px; color: var(--dim); font-size: 10.5px; }
+.tg-toast-app .rd-icon { width: 11px; height: 11px; }
+.tg-toast-title { font-size: 12.5px; font-weight: 500; }
+.tg-toast-text { overflow: hidden; color: var(--text-2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes tg-toast-in { from { opacity: 0; transform: translateX(24px); } }

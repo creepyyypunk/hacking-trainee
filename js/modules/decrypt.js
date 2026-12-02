@@ -4,7 +4,9 @@
 // (на вкладку или в зону загрузки) или через «выбери».
 // Анализ запускает сценарий: клик — событие decrypt:analyze, сцена — decrypt:play:analyze.
 // Глава 3: кэш Телеграма после анализа восстанавливается (decrypt:restore → сцена decrypt:play:restore),
-// key.enc из переписки виден сразу, «Расшифровать» — decrypt:decode:key (дальше — часть 2 главы 3).
+// key.enc из переписки виден сразу. «Расшифровать» — событие decrypt:decode:key; первый раз сценарий запускает сцену
+// decrypt:play:decode (полоса, лог, Сэнди вычисляет). Её прерывает первое сообщение девочки (глава 3, часть 2):
+// сценарий ставит decode: 'cut' — полоса замирает, «процесс прерван». Кнопка снова жмётся, ответ — за сценарием.
 
 import { emit, on } from '../bus.js';
 import { animate, wait } from '../clock.js';
@@ -12,7 +14,7 @@ import { DECRYPT_FILES } from '../data/files.js';
 import { FAKE_KEYS } from '../data/notes.js';
 import { freezeTabs, openTab, registerTab } from '../desktop.js';
 import { decryptText, shake } from '../effects.js';
-import { DECRYPT_TIMING as T } from '../remote-config.js';
+import { GIRLS_TIMING, DECRYPT_TIMING as T } from '../remote-config.js';
 import { compute } from '../sandy.js';
 import { play } from '../sound.js';
 import { decryptTexts as TEXT } from '../story.js';
@@ -25,7 +27,13 @@ const defaults = () => ({
   running: false, // идёт анализ
   restoring: false, // идёт восстановление (кэш Телеграма)
   restored: [],     // уже восстановленные
+  decode: 'off',    // расшифровка ключа: off | running (идёт) | cut (прервана — глава 3, часть 2)
 });
+
+// Расшифровка ключа: строки лога и полоса. Прервана из setup (прыжок) — замерла там, где её застало бы
+// первое сообщение девочки
+const DECODE_LOG = DECRYPT_FILES.key.decode.log;
+const CUT_LINES = Math.round(GIRLS_TIMING.firstGirl / T.decodeLine);
 const state = defaults();
 
 // Откуда файл берётся в игре: пока условия нет, в «выбери» его не видно
@@ -41,19 +49,24 @@ export const canSend = (id) => Boolean(AVAILABLE[id]?.());
 let view = null;   // открытое окно: { root, render }
 let keyValue = ''; // введённый ключ живёт до перезагрузки (и пока окно закрыто)
 let keyHint = '';
+let decodeLines = 0;  // сколько строк расшифровки ключа уже прошло
+let decodeFill = 0;   // где полоса расшифровки (0..1)
+let decodeAnim = null; // её анимация до следующей строки
 
 export function initDecrypt() {
   registerTab('decrypt', mountDecrypt);
   on('decrypt:play:analyze', playAnalyze);
   on('decrypt:play:restore', playRestore);
+  on('decrypt:play:decode', playDecode);
 }
 
 // ---------- Состояние ----------
 
+const DECODES = { running: ' · расшифровка', cut: ' · расшифровка прервана' };
 export const getStatus = () => {
   const mark = (id) => (state.restored.includes(id) ? ' ✓✓' : state.analyzed.includes(id) ? ' ✓' : '');
   const files = state.files.map((id) => `${id}${mark(id)}`).join(', ') || '—';
-  return `${files}${state.running ? ' · анализ' : ''}${state.restoring ? ' · восстановление' : ''}`;
+  return `${files}${state.running ? ' · анализ' : ''}${state.restoring ? ' · восстановление' : ''}${DECODES[state.decode] ?? ''}`;
 };
 
 export const hasFile = (id) => state.files.includes(id);
@@ -63,13 +76,26 @@ export function reset() {
   Object.assign(state, defaults());
   keyValue = '';
   keyHint = '';
+  decodeLines = 0;
+  decodeFill = 0;
+  decodeAnim = null;
 }
 
 // decrypt — правка состояния: чего в ней нет, остаётся как было
 export function applyState({ decrypt }) {
   if (!Object.keys(decrypt).length) return;
   const before = JSON.stringify(state);
+  const decodeWas = state.decode;
   Object.assign(state, structuredClone(decrypt));
+  if (decodeWas === 'running' && state.decode === 'cut') {
+    cutDecode();
+    return;
+  }
+  // Из setup (прыжок), а сцены не было: полоса там, где её застало бы первое сообщение девочки
+  if (state.decode !== 'off' && state.decode !== decodeWas && !decodeLines) {
+    decodeLines = CUT_LINES;
+    decodeFill = CUT_LINES / DECODE_LOG.length;
+  }
   if (JSON.stringify(state) !== before) view?.render();
 }
 
@@ -239,7 +265,7 @@ async function showResult(file, animated) {
   }
   if (file.key) addKeyForm(box);
   if (file.restore) addRestore(box, file);
-  if (file.decode) addDecode(box);
+  if (file.decode) addDecode(box, file);
 }
 
 // ---------- Восстановление (кэш Телеграма) ----------
@@ -304,15 +330,69 @@ async function playRestore() {
 
 // ---------- «Расшифровать» (ключ из переписки) ----------
 
-// Что будет по нажатию, решает часть 2 главы 3 (сценарий слушает decrypt:decode:<файл>)
-function addDecode(box) {
-  const button = addText(box, 'button', 'btn dc-decode', TEXT.decode);
+// Кнопка — событие decrypt:decode:<файл>, дальше решает сценарий. Под ней — ход расшифровки: идёт (кнопка занята)
+// или прервана (полоса замерла, «процесс прерван», кнопка снова жмётся)
+function addDecode(box, file) {
+  const running = state.decode === 'running';
+  const button = addText(box, 'button', 'btn dc-decode', running ? TEXT.decoding : TEXT.decode);
   button.type = 'button';
   button.id = 'decrypt-decode';
+  button.disabled = running;
   button.addEventListener('click', () => {
+    if (state.decode === 'running') return;
     play('key');
     emit(`decrypt:decode:${state.selected}`);
   });
+  if (state.decode === 'off') return;
+
+  const section = addText(box, 'section', `dc-decode-run ${state.decode === 'cut' ? 'is-cut' : ''}`, '');
+  section.insertAdjacentHTML('beforeend', '<div class="run-bar"><div class="run-fill"></div></div>');
+  const log = addText(section, 'ol', 'dc-log', '');
+  file.decode.log.slice(0, decodeLines).forEach((line) => addText(log, 'li', '', `› ${line}`));
+  section.querySelector('.run-fill').style.transform = `scaleX(${decodeFill})`;
+  if (state.decode === 'cut') addText(section, 'p', 'dc-decode-cut', TEXT.cut);
+}
+
+const decodeView = () => view?.root.querySelector('.dc-decode-run');
+
+// Сцена: строки лога одна за другой, полоса ползёт. Строк с запасом — её прервёт первое сообщение девочки.
+// Вкладки не морозим: игрок волен уйти, расшифровка идёт и без окна
+async function playDecode() {
+  state.decode = 'running';
+  decodeLines = 0;
+  decodeFill = 0;
+  view?.render();
+  compute(T.decodeLine * (DECODE_LOG.length + 1));
+  play('dot');
+  for (const line of DECODE_LOG) {
+    const from = decodeLines / DECODE_LOG.length;
+    decodeLines += 1;
+    decodeFill = decodeLines / DECODE_LOG.length;
+    const section = decodeView();
+    if (section) {
+      decryptText(addText(section.querySelector('.dc-log'), 'li', '', ''), `› ${line}`, T.lineDecrypt);
+      const fill = section.querySelector('.run-fill');
+      fill.style.transform = `scaleX(${decodeFill})`;
+      decodeAnim = animate(fill, { transform: [`scaleX(${from})`, `scaleX(${decodeFill})`] }, { duration: T.decodeLine, easing: 'linear' });
+    }
+    play('key');
+    await wait(T.decodeLine);
+    if (state.decode !== 'running') return; // прервали
+  }
+}
+
+// Прервали: полоса замирает там, где её застали, статус — «процесс прерван»
+function cutDecode() {
+  const fill = decodeView()?.querySelector('.run-fill');
+  decodeFill = fill
+    ? new DOMMatrixReadOnly(getComputedStyle(fill).transform).a
+    : Math.max(0, (decodeLines - 0.5) / DECODE_LOG.length);
+  decodeAnim?.cancel();
+  decodeAnim = null;
+  play('error');
+  view?.render();
+  const section = decodeView();
+  if (section) shake(section, 4, T.keyShake);
 }
 
 function addKeyForm(box) {

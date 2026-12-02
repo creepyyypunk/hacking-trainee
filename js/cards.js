@@ -52,13 +52,16 @@ export function initCards() {
 export function createTabCards(tab) {
   return Object.keys(HELP_CARDS)
     .filter((id) => HELP_CARDS[id].tab === tab)
-    .map((id) => {
-      const el = createCard(id);
-      el.dataset.inline = id;
-      el.hidden = floating.has(id);
-      el.querySelector('.card-pin').addEventListener('click', () => pin(id, el));
-      return el;
-    });
+    .map(createInlineCard);
+}
+
+// Карточка на своём месте в окне раздела: открепили — тут её не видно, вернули — снова тут
+export function createInlineCard(id) {
+  const el = createCard(id);
+  el.dataset.inline = id;
+  el.hidden = floating.has(id);
+  el.querySelector('.card-pin').addEventListener('click', () => pin(id, el));
+  return el;
 }
 
 // Карточка для модуля: он сам ставит её куда нужно. onPin — открепили, onClose — нажали ✕

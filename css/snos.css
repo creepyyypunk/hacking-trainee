@@ -1,0 +1,161 @@
+/* Вкладка «Телеграм» мастертула (глава 3, часть 2): Снос и Докс — js/modules/telegram.js, snos.js, dox.js.
+   Список разделов и окно — как у Конструктора (builder.css), зона загрузки и вывод — как у Дешифратора (decrypt.css) */
+
+/* ---------- Снос ---------- */
+.sn { display: flex; flex: 1; align-self: flex-start; gap: 28px; min-width: 0; padding-right: 10px; }
+.sn-left { flex: none; width: min(340px, 42%); }
+.sn-right { display: flex; flex: 1; flex-direction: column; gap: 14px; min-width: 0; max-width: 520px; }
+.sn-right .run { flex: none; align-self: stretch; max-width: none; height: 300px; margin-top: 0; }
+.sn-label { margin: 22px 0 8px; color: var(--text-2); font-size: 13px; font-weight: 500; }
+.sn-note, .sn-empty, .sn-hint { color: var(--dim); font-size: 12.5px; line-height: 1.5; }
+.sn-hint { margin-top: 4px; }
+.sn-main { width: 100%; height: 40px; margin-top: 10px; }
+
+.sn-form .field-label { font-size: 13px; }
+.sn-form .field-error { min-height: 18px; margin-top: 3px; font-size: 12px; }
+.sn-form .input { font-family: var(--mono); }
+.sn-form .sn-main { margin-top: 2px; }
+
+/* Аватарки: буква на цветном круге, бот — мятный, удалённый — серый */
+.sn-ava {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  background: #E8A07F;
+  border-radius: 50%;
+  color: #121315;
+  font-size: 13px;
+  font-weight: 600;
+}
+.sn-ava[data-tone="0"] { background: #8FB8E8; }
+.sn-ava[data-tone="1"] { background: #D9B66A; }
+.sn-ava[data-tone="2"] { background: #B7A1E6; }
+.sn-ava.is-bot { background: rgb(124 224 195 / .14); border: 1px solid rgb(124 224 195 / .5); color: var(--accent); }
+.sn-ava.is-bot .rd-icon { width: 18px; height: 18px; }
+.sn-ava.is-gone { background: #3A3D42; }
+
+.sn-bot-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--window);
+  border: 1px solid rgb(124 224 195 / .35);
+  border-radius: 12px;
+}
+.sn-bot-card.is-creating { border-color: var(--border); }
+.sn-bot-text { display: grid; gap: 2px; min-width: 0; }
+.sn-bot-name { overflow: hidden; font: 500 13px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.sn-bot-status { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11.5px; }
+.sn-dot { width: 6px; height: 6px; background: var(--ok); border-radius: 50%; }
+.sn-bot-card.is-creating .sn-dot { background: var(--dim); }
+
+/* Кто запустил бота */
+.sn-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.sn-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  background: var(--window);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color calc(.15s * var(--time));
+}
+.sn-item:hover { border-color: var(--line); }
+.sn-item.is-active { border-color: var(--accent); }
+.sn-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sn-item-text { display: grid; flex: 1; min-width: 0; }
+.sn-item-name { font-size: 13px; font-weight: 500; }
+.sn-item-nick { overflow: hidden; color: var(--dim); font: 400 11px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.sn-item.is-gone .sn-item-name { color: var(--dim); text-decoration: line-through; }
+.sn-item.is-gone .sn-ava { background: #3A3D42; }
+
+.sn-chip {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font: 400 10.5px/1.4 var(--mono);
+  white-space: nowrap;
+}
+.sn-chip.is-owner { border-color: rgb(124 224 195 / .5); color: var(--accent); }
+.sn-chip.is-gone { border-color: rgb(229 72 77 / .5); color: var(--danger); }
+
+/* Справа: выбранная девочка */
+.sn-target { display: flex; align-items: center; gap: 12px; }
+.sn-target .sn-ava { width: 42px; height: 42px; font-size: 16px; }
+.sn-target-text { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.sn-target-name { justify-self: start; font-size: 15px; font-weight: 500; }
+.sn-target-nick { color: var(--muted); font: 400 12px var(--mono); }
+.sn-actions { display: flex; gap: 10px; }
+.sn-actions .btn { flex: 1; height: 40px; font-size: 13px; }
+.sn-actions .btn:disabled { border-color: rgb(124 224 195 / .3); color: var(--accent); opacity: .8; cursor: default; }
+.sn-actions .btn.is-blocked { border-color: var(--border); color: var(--dim); cursor: not-allowed; }
+.sn-danger:not(:disabled) { border-color: rgb(229 72 77 / .5); color: var(--danger); }
+.sn-danger:not(:disabled):hover { background: rgb(229 72 77 / .1); border-color: var(--danger); }
+
+.sn-meter { display: flex; align-items: baseline; gap: 10px; }
+.sn-count { color: var(--danger); font: 500 34px/1 var(--mono); font-variant-numeric: tabular-nums; }
+.sn-meter-label { color: var(--muted); font: 400 12px var(--mono); }
+
+/* ---------- Докс ---------- */
+.dx { flex: 1; grid-template-columns: minmax(220px, 260px) minmax(0, 1fr); }
+.dx .chimera-sub { margin-bottom: 12px; }
+.dx-file { margin: 0; }
+.dx-out { gap: 14px; }
+.dx-search:empty { display: none; }
+.dx-search .run { align-self: stretch; max-width: none; height: 190px; margin-top: 0; }
+.dx-results { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 14px; }
+.dx-results > .dc-empty { font: 400 12px var(--mono); }
+.dx-results > .card { flex: none; }
+
+/* Карточка-результат (cards.js, id dox:<девочка>) */
+.card[data-card^="dox:"] { width: 240px; }
+.card[data-card^="dox:"] .card-title { font-family: var(--mono); font-size: 12.5px; }
+.dx-rows {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0 14px;
+  font: 400 11px/1.45 var(--mono);
+}
+.dx-rows dt { color: var(--dim); }
+.dx-rows dd { margin: 0; color: var(--text-2); overflow-wrap: anywhere; }
+
+/* Мини-карта: точечная сетка, улицы, река и мигающая точка */
+.dx-map {
+  height: 96px;
+  margin: 12px 14px 14px;
+  overflow: hidden;
+  background-color: var(--window);
+  background-image: radial-gradient(rgb(255 255 255 / .07) 1px, transparent 1px);
+  background-size: 9px 9px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+}
+.dx-map svg { display: block; width: 100%; height: 100%; }
+.dx-road { fill: none; stroke: var(--line); stroke-width: 1.4; }
+.dx-river { fill: none; stroke: rgb(143 184 232 / .22); stroke-width: 6; stroke-linecap: round; }
+.dx-cross { fill: none; stroke: rgb(124 224 195 / .35); stroke-width: .8; stroke-dasharray: 3 3; }
+.dx-point { fill: var(--accent); }
+.dx-ping {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.4;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: dx-ping calc(1.6s * var(--time)) ease-out infinite;
+}
+@keyframes dx-ping {
+  from { opacity: .9; transform: scale(1); }
+  to { opacity: 0; transform: scale(4); }
+}

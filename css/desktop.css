@@ -78,9 +78,10 @@
 /* Во время сценария (inert) всё и так затемнено: цвет нужен тому, что в вырезе spotlight */
 .desktop-ui[inert] .tab.is-locked { color: var(--text); }
 
-/* Геранька: красная обводка и замок, пока заблокирована */
+/* Геранька: красная обводка и замок, пока заблокирована; открыли — обводка оранжевая, без замка */
 .tab-lock { display: none; width: 10px; height: 12px; fill: none; stroke: var(--danger); stroke-width: 1.4; }
-.tab-danger.is-locked { padding-inline: 10px; border-color: var(--danger); }
+.tab-danger { padding-inline: 10px; border-color: var(--warn); transition: color calc(.15s * var(--time)), border-color calc(.4s * var(--time)); }
+.tab-danger.is-locked { border-color: var(--danger); }
 .tab-danger.is-locked .tab-lock { display: block; }
 
 /* ---------- Рабочая область ---------- */

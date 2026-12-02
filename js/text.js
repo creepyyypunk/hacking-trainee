@@ -1,14 +1,17 @@
 // Тексты: варианты реплик и подстановка данных.
 
-// Случайный вариант, но не тот же, что в прошлый раз. Не массив — возвращается как есть.
+// Случайный вариант, но не из недавних (см. ниже). Не массив — возвращается как есть.
 // Память — по самому массиву; key нужен, если массив каждый раз собирается заново.
 const picked = new Map();
 
 export function pick(variants, key = variants) {
   if (!Array.isArray(variants)) return variants;
-  const fresh = variants.length > 1 ? variants.filter((item) => item !== picked.get(key)) : variants;
-  const item = fresh[Math.floor(Math.random() * fresh.length)];
-  picked.set(key, item);
+  // Без повтора недавних: из двух — не прошлый, из трёх и больше — не два последних
+  const keep = Math.min(2, variants.length - 1);
+  const recent = keep ? (picked.get(key) ?? []).slice(-keep) : [];
+  const fresh = variants.filter((item) => !recent.includes(item));
+  const item = (fresh.length ? fresh : variants)[Math.floor(Math.random() * (fresh.length || variants.length))];
+  picked.set(key, [...recent, item]);
   return item;
 }
 

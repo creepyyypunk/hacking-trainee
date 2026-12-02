@@ -2,6 +2,7 @@
 // Данные — data/files.js, подписи — remoteTexts.explorer в story.js.
 // Файлы для дешифратора (decrypt у элемента: header.dump после скана, cache.tdb после входа в Телеграм)
 // можно перетащить мышью на вкладку «Дешифратор» или в его зону загрузки — или нажать кнопку на плашке над списком.
+// Так же export.json (dox у элемента, глава 3) — на вкладку «Телеграм» или в зону загрузки «Докса».
 
 import { emit } from '../../bus.js';
 import { FOLDERS, HOME_PATH, LOCKED, SIDEBAR } from '../../data/files.js';
@@ -10,6 +11,8 @@ import { play } from '../../sound.js';
 import { remoteTexts } from '../../story.js';
 import { fillText } from '../../text.js';
 import { canSend, hasFile, sendToDecrypt } from '../decrypt.js';
+import { canSendDox, hasDoxFile, sendToDox } from '../dox.js';
+import { state as girls } from '../girls.js';
 import { openApp, render as renderWin, state } from './core.js';
 import { docWin } from './notepad.js';
 import { icon } from './icons.js';
@@ -33,8 +36,28 @@ export const explorerApp = {
 
 const folderTitle = (id) => (id === LOCKED.id ? '' : FOLDERS[id].title);
 
-// Элементы папки, которые сейчас видны: header.dump — только после скана
-const visibleItems = (id) => FOLDERS[id].items.filter((item) => item.after !== 'scan' || state.scan === 'done');
+// Элементы папки, которые сейчас видны: header.dump — только после скана, export.json — после экспорта
+const AFTER = {
+  scan: () => state.scan === 'done',
+  export: () => girls.exported,
+};
+const visibleItems = (id) => FOLDERS[id].items.filter((item) => !item.after || AFTER[item.after]());
+
+// Куда файл можно отправить: поле элемента → { можно ли, уже там ли, отправить, куда бросать, подписи }
+const SENDS = {
+  decrypt: {
+    can: canSend, has: hasFile, send: sendToDecrypt, targets: '#tab-decrypt, .dc-drop', text: () => TEXT.send,
+  },
+  dox: {
+    can: canSendDox, has: hasDoxFile, send: sendToDox, targets: '#tab-telegram, .dx-drop', text: () => TEXT.sendDox,
+  },
+};
+
+// Файл можно отправить (decrypt — в дешифратор, dox — в Докс), и это уже позволено по сюжету
+function sendOf(item) {
+  const to = Object.keys(SENDS).find((key) => item[key] && SENDS[key].can(item[key]));
+  return to ? { ...SENDS[to], to, id: item[to] } : null;
+}
 
 // ---------- Разметка ----------
 
@@ -73,8 +96,8 @@ function renderExplorer(body) {
   fillSide(root.querySelector('.fx-side'));
 
   const list = root.querySelector('.fx-list');
-  const ready = items.find(isSendable);
-  if (ready) root.querySelector('.fx-view').prepend(createBanner(ready.decrypt));
+  const ready = items.find(sendOf);
+  if (ready) root.querySelector('.fx-view').prepend(createBanner(sendOf(ready)));
   for (const item of items) list.append(createRow(item));
   if (!items.length) addText(list, 'p', 'fx-empty', TEXT.empty);
 }
@@ -136,9 +159,10 @@ function createRow(item) {
   row.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && event.target === row) openItem(item);
   });
-  if (isSendable(item)) {
+  const send = sendOf(item);
+  if (send) {
     row.classList.add('is-draggable');
-    makeFileDrag(row, item.decrypt);
+    makeFileDrag(row, send);
   }
   return row;
 }
@@ -160,12 +184,11 @@ export function startScan() {
   emit('remote:scan:locked'); // сцену запустит сценарий
 }
 
-// Файл можно отправить в дешифратор (decrypt — его id в DECRYPT_FILES), и это уже позволено по сюжету
-const isSendable = (item) => Boolean(item.decrypt) && canSend(item.decrypt);
-
-// Плашка над списком: в этой папке есть файл для дешифратора (header.dump, cache.tdb)
-function createBanner(id) {
+// Плашка над списком: в этой папке есть файл для дешифратора (header.dump, cache.tdb) или Докса (export.json)
+function createBanner(send) {
+  const { id } = send;
   const text = TEXT.banners[id];
+  const labels = send.text();
   const banner = document.createElement('div');
   banner.className = 'fx-banner';
   banner.innerHTML = `
@@ -178,9 +201,9 @@ function createBanner(id) {
   banner.querySelector('.fx-banner-title').textContent = text.title;
   banner.querySelector('.fx-banner-sub').textContent = text.text;
   const button = banner.querySelector('button');
-  button.querySelector('span').textContent = hasFile(id) ? TEXT.send.sent : TEXT.send.send;
-  button.addEventListener('click', () => sendToDecrypt(id));
-  addText(banner, 'p', 'fx-banner-hint', TEXT.send.hint);
+  button.querySelector('span').textContent = send.has(id) ? labels.sent : labels.send;
+  button.addEventListener('click', () => send.send(id));
+  addText(banner, 'p', 'fx-banner-hint', labels.hint);
   return banner;
 }
 
@@ -238,13 +261,12 @@ export function getScanView() {
   };
 }
 
-// ---------- Перетаскивание файла в дешифратор ----------
+// ---------- Перетаскивание файла в дешифратор или Докс ----------
 
 let ghost = null;
+let dropTargets = ''; // куда можно бросить то, что сейчас тащат
 
-const DROP_TARGETS = '#tab-decrypt, .dc-drop';
-
-function makeFileDrag(row, id) {
+function makeFileDrag(row, send) {
   let start = null;
   let dragged = false;
 
@@ -259,8 +281,8 @@ function makeFileDrag(row, id) {
     if (!dragged) {
       if (Math.hypot(event.clientX - start.x, event.clientY - start.y) <= DRAG_PX) return;
       dragged = true;
-      select(id);
-      createGhost(row);
+      select(row.dataset.id);
+      createGhost(row, send);
     }
     moveGhost(event);
   });
@@ -270,7 +292,7 @@ function makeFileDrag(row, id) {
     if (!dragged) return;
     const target = drop && findTarget(event);
     dropGhost();
-    if (target) sendToDecrypt(id);
+    if (target) send.send(send.id);
   };
   row.addEventListener('pointerup', (event) => finish(event, true));
   row.addEventListener('pointercancel', (event) => finish(event, false));
@@ -281,16 +303,19 @@ function makeFileDrag(row, id) {
   }, true);
 }
 
-function createGhost(row) {
+// data-drag на body — куда тащим: подсвечиваются только свои вкладка и зона загрузки
+function createGhost(row, send) {
   ghost = document.createElement('div');
   ghost.className = 'file-ghost';
   ghost.innerHTML = row.querySelector('.fx-name').innerHTML;
   document.body.append(ghost);
   document.body.classList.add('is-dragging-file');
+  document.body.dataset.drag = send.to;
+  dropTargets = send.targets;
 }
 
 function findTarget({ clientX, clientY }) {
-  return document.elementFromPoint(clientX, clientY)?.closest(DROP_TARGETS) ?? null;
+  return document.elementFromPoint(clientX, clientY)?.closest(dropTargets) ?? null;
 }
 
 function moveGhost(event) {
@@ -306,6 +331,7 @@ function dropGhost() {
   ghost = null;
   document.querySelectorAll('.file-ghost').forEach((el) => el.remove());
   document.body.classList.remove('is-dragging-file');
+  delete document.body.dataset.drag;
   document.querySelectorAll('.is-drop-over').forEach((el) => el.classList.remove('is-drop-over'));
 }
 

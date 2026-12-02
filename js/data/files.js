@@ -3,9 +3,11 @@
 //
 // Папка: { title, parent, items }. Элемент: { id, kind, name, type, size, date, … }
 //   kind: folder (id — ключ папки в FOLDERS), locked (зашифрованная папка),
-//         game (ярлык), image, video, doc (.txt → Блокнот), download, cache, tdb (cache.tdb), dump (header.dump)
-//   after: 'scan' — появляется только после скана зашифрованной папки
+//         game (ярлык), image, video, doc (.txt → Блокнот), download, cache, tdb (cache.tdb), dump (header.dump),
+//         json (export.json)
+//   after: 'scan' — появляется только после скана зашифрованной папки; 'export' — после экспорта чатов (глава 3)
 //   decrypt — id в DECRYPT_FILES: файл можно отправить в дешифратор (перетащить или кнопкой), когда это позволяет сюжет
+//   dox — файл можно отправить в Докс (вкладка «Телеграм» мастертула, глава 3)
 // Клик по файлу — событие remote:<kind>:<id>, реакции Сэнди — в comments (story.js).
 
 import { KEY_MESSAGE } from './chats.js';
@@ -65,6 +67,8 @@ export const FOLDERS = {
     title: 'Загрузки',
     parent: 'root',
     items: [
+      // Глава 3: переписки вторых аккаунтов девочек — в Докс
+      { id: 'export', kind: 'json', name: 'export.json', type: 'Файл «JSON»', size: '38 КБ', date: 'только что', after: 'export', dox: 'export' },
       { id: 'header', kind: 'dump', name: 'header.dump', type: 'Файл «DUMP»', size: '4 КБ', date: 'только что', after: 'scan', decrypt: 'header' },
       { id: 'paranoia', kind: 'download', name: 'как_перестать_быть_параноиком.pdf', type: 'Документ PDF', size: '1,1 МБ', date: '01.12.2024 02:13' },
       { id: 'essay', kind: 'download', name: 'реферат_ФИНАЛ_точно_финал_2.docx', type: 'Документ Word', size: '86 КБ', date: '18.11.2024 04:40' },
@@ -141,7 +145,8 @@ export const DOCS = {
 // Файлы, которые можно отправить в дешифратор. Модуль общий на всю игру: новые файлы — сюда.
 // log — строки анализа; result — [подпись, значение, danger] — итог; key — после анализа поле ключа
 // restore — после анализа «восстановить?» и кнопка: { question, log, done } (глава 3, кэш Телеграма)
-// instant — анализ не нужен: итог виден сразу, как файл загружен; decode — кнопка «Расшифровать» (ключ из чата)
+// instant — анализ не нужен: итог виден сразу, как файл загружен; decode — кнопка «Расшифровать» (ключ из чата):
+// { log } — строки расшифровки (глава 3: её прерывает первое сообщение девочки, строк хватает с запасом)
 // Когда файл можно достать на станции — AVAILABLE в modules/decrypt.js
 export const DECRYPT_FILES = {
   header: {
@@ -215,6 +220,22 @@ export const DECRYPT_FILES = {
       ['содержимое', KEY_MESSAGE?.text ?? '—'],
       ['подпись', '«не забудь, это от папки»'],
     ],
-    decode: true,
+    decode: {
+      log: [
+        'чтение шифра … 64 символа',
+        'подбор схемы … XOR + base64',
+        'XOR-слой … снят',
+        'base64 … раскодирован',
+        'перестановка блоков … 1 / 8',
+        'перестановка блоков … 2 / 8',
+        'перестановка блоков … 3 / 8',
+        'перестановка блоков … 4 / 8',
+        'перестановка блоков … 5 / 8',
+        'перестановка блоков … 6 / 8',
+        'перестановка блоков … 7 / 8',
+        'перестановка блоков … 8 / 8',
+        'сборка ключа …',
+      ],
+    },
   },
 };
