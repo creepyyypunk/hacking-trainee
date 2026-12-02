@@ -1,6 +1,7 @@
 // Удалённый рабочий стол: состояние и окна приложений внутри него (свои, не окна разделов мастертула).
 // Окно перетаскивается за заголовок, сворачивается, закрывается, поднимается кликом.
 // Приложение регистрирует себя: registerApp(id, { title(), icon, size(desk), render(body), dialog }).
+// render зовут на каждую правку состояния из сценария: поля ввода в окне — с id, чтобы фокус пережил перерисовку.
 
 import { emit } from '../../bus.js';
 import { makeDraggable } from '../../drag.js';
@@ -15,6 +16,10 @@ const defaults = () => ({
   photo: null,     // фото в просмотрщике
   scan: 'off',     // скан зашифрованной папки: off (кнопки нет) | ready | running | done
   telegram: false, // Телеграм на панели задач активен
+  // Глава 3, Телеграм (remote/telegram.js)
+  tg: 'out',          // экран: out (не вошли) | phone (номер) | code (код из SMS) | in (вошли в секретный аккаунт)
+  history: 'cleared', // переписки: cleared (история очищена) | restored (восстановлена из кэша)
+  chat: null,         // открытый чат (id из data/chats)
 });
 
 export const state = defaults();
@@ -111,8 +116,11 @@ export function render(id) {
   const app = apps.get(id);
   if (!win || !app) return;
   win.el.querySelector('.rw-title').textContent = app.title();
+  // Перерисовка посреди ввода (сменился шаг) не должна выбивать курсор из поля
+  const typing = win.body.contains(document.activeElement) ? document.activeElement.id : '';
   win.body.replaceChildren();
   app.render(win.body);
+  if (typing) win.body.querySelector(`#${typing}`)?.focus();
 }
 
 export const renderAll = () => wins.forEach((win, id) => render(id));

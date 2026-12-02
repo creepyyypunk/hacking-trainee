@@ -7,6 +7,7 @@ import { initIntro } from './intro.js';
 import { initBuilder } from './modules/builder.js';
 import { initDecrypt } from './modules/decrypt.js';
 import { initMap } from './modules/map.js';
+import { initPhone } from './modules/phone.js';
 import { initRemote } from './modules/remote/desk.js';
 import { initScout } from './modules/scout.js';
 import { initSandy } from './sandy.js';
@@ -22,6 +23,7 @@ async function start() {
   migrateSave(); // до всего: карточки и шаг читаются из сохранения
   initDesktop();
   initMap(); // до initCards: карточки узлов восстанавливаются вместе с остальными
+  initPhone();
   initScout();
   initBuilder();
   initDecrypt();

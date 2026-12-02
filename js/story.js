@@ -23,6 +23,7 @@
 import {
   BRUTE_SAMPLE, CHIMERA_PARTS, CHIMERA_SAMPLE, TARGET,
 } from './data/builder.js';
+import { KEY_CHAT } from './data/chats.js';
 import { loadState } from './store.js';
 
 // Реплика экскурсии про вкладку: подсветить её и встать под ней
@@ -49,7 +50,7 @@ const atSection = (id) => spot(`.builder-item[data-section="${id}"]`, 'right');
 
 // Глава 2. Стол свёрнут — Сэнди у плашки в шапке, развёрнут — у цели на столе (видна только одна из них)
 const AT_PILL = spot('#remote-pill', 'bottom');
-const viaPill = (selector) => spot(`#remote-pill, ${selector}`, 'bottom');
+const viaPill = (selector, placement = 'bottom') => spot(`#remote-pill, ${selector}`, placement);
 const atApp = (id) => viaPill(`#rd-app-${id}`);
 const atWin = (id, placement) => spot(`.rw[data-app="${id}"]`, placement);
 const AT_LOCKED_ROW = spot('.fx-item[data-kind="locked"]', 'bottom');
@@ -65,6 +66,23 @@ const AT_KEY = spot('.dc-key', 'bottom');
 const AT_NOTES = spot('.np-list', 'left');
 const AT_NOTE_PAGE = spot('.np-page', 'top');
 
+// Глава 3: доксер-телефон на карте и Телеграм на столе
+const PHONE_CARD = '.card[data-card="node:doxphone"]';
+const AT_PHONE_HACK = spot(`${PHONE_CARD} [data-action="hack"]`, 'bottom');
+const AT_PHONE_CARD = spot(PHONE_CARD, 'bottom');
+const AT_FORWARD = spot(`${PHONE_CARD} .ph-switch`, 'bottom');
+const AT_TG_LOGIN = viaPill('.tg [data-action="login"]', 'right');
+const AT_TG_SEND = viaPill('.tg-form .tg-main', 'right');
+const AT_TG_CODE = viaPill('#tg-code', 'right');
+const AT_TG_ME = viaPill('.tgm-me', 'left');
+const AT_TG_CHATS = viaPill('.tgm-list', 'left');
+const AT_TG_CLEARED = viaPill('.tgm-cleared, .tgm-pick');
+const AT_KEY_MSG = viaPill('.tgm-msg.is-key', 'left');
+const AT_KEY_SEND = viaPill('.tgm-msg.is-key [data-action="send-key"]', 'left');
+const AT_TG_BANNER = viaPill('.fx-banner [data-action="send"]', 'top'); // справа у края экрана тесно
+const AT_RESTORE = spot('#decrypt-restore', 'right');
+const AT_DECODE = spot('#decrypt-decode', 'right');
+
 // ---------- Состояния для setup ----------
 // state: {
 //   screen: 'login'|'desktop',
@@ -73,8 +91,10 @@ const AT_NOTE_PAGE = spot('.np-page', 'top');
 //   map: { layer, open, scans, denied, cracked, select, station, exploit, build, attack },   смысл полей — modules/map.js
 //   scout: { status, open, fields, tried },         окно «Разведчик»; смысл — modules/scout.js
 //   builder: { section, chimera, build, brute, bruteForm, bruteTried, bruteHint },  смысл — modules/builder-core.js
-//   remote: { open, view, windows, folder, note, photo, scan, telegram },  стол сеснея; смысл — modules/remote/core.js
-//   decrypt: { files, selected, analyzed, running },  дешифратор; смысл — modules/decrypt.js
+//   phone: { status, forward, sms, toast },         доксер-телефон (глава 3); смысл — modules/phone.js
+//   remote: { open, view, windows, folder, note, photo, scan, telegram, tg, history, chat },
+//                                                   стол сеснея и Телеграм на нём; смысл — modules/remote/core.js
+//   decrypt: { files, selected, analyzed, running, restoring, restored },  дешифратор; смысл — modules/decrypt.js
 //   cards: [{ id, x, y }],                          откреплённые карточки; нет поля — не трогать
 //   hintsShown: 0,                                  показать заново «клик — дальше» (только при прыжке)
 // }
@@ -758,6 +778,9 @@ const onRemote = ({
     photo: null,
     scan: 'off',
     telegram: false,
+    tg: 'out',
+    history: 'cleared',
+    chat: null,
     ...remote,
   });
   Object.assign(state.builder, builder);
@@ -1071,16 +1094,50 @@ const chapter2 = chapter('Глава 2 · стол сеснея', [
   },
 ]);
 
-// TODO: глава 3 — Телеграм, переписки, атака девочек, снос, докс, геранька
-const chapter3 = chapter('Глава 3 · заглушка', [
+// ---------- Глава 3, часть 1: Телеграм на столе сеснея ----------
+// TODO: часть 2 — расшифровка ключа; дальше — атака девочек, снос, докс, геранька
+
+// Глава 2 пройдена: заметка «подарок» открыта, Телеграм на панели задач ожил
+const CH2_DONE = { ...IN_NOTEPAD, note: 'gift', telegram: true };
+const WITH_TG = { ...CH2_DONE, windows: [...IN_NOTEPAD.windows, 'telegram'] }; // окно Телеграма открыто
+
+// Глава 3. tab — открытая вкладка мастертула (стол тогда свёрнут); remote, decrypt — правки поверх главы 2;
+// phone — доксер-телефон. На карте выбран он: откроют карту — его карточка на месте
+const onTelegram = ({
+  tab, remote, phone, decrypt,
+} = {}) => (state) => {
+  onRemote({
+    tab, remote: { ...WITH_TG, ...remote }, builder: BRUTE_FAILED, decrypt: { ...ANALYZED, ...decrypt },
+  })(state);
+  state.map.select = 'doxphone';
+  Object.assign(state.phone, {
+    status: 'blocked', forward: false, sms: 0, toast: false, ...phone,
+  });
+};
+
+// Доксер-телефон: взломан / и переадресация включена / и код уже пришёл
+const HACKED = { status: 'open' };
+const FORWARD = { ...HACKED, forward: true };
+const GOT_SMS = { ...FORWARD, sms: 1 };
+const SIGNED = { tg: 'in' };                                   // вошли в секретный аккаунт
+const IN_CACHE = { ...SIGNED, windows: ['notepad', 'telegram', 'explorer'], folder: 'cache' }; // проводник у cache.tdb
+const RESTORED = { ...IN_CACHE, windows: ['notepad', 'explorer', 'telegram'], history: 'restored' };
+// Дешифратор: cache.tdb загружен / проанализирован / история восстановлена / ключ загружен
+const CACHE = { files: ['header', 'cache'], selected: 'cache', analyzed: ['header'] };
+const CACHE_READ = { ...CACHE, analyzed: ['header', 'cache'] };
+const CACHE_DONE = { ...CACHE_READ, restored: ['cache'] };
+const KEY_LOADED = {
+  ...CACHE_DONE, files: ['header', 'cache', 'key'], selected: 'key', analyzed: ['header', 'cache', 'key'],
+};
+
+const chapter3 = chapter('Глава 3 · телеграм', [
+  // 1. Телеграм ожил
   {
     id: 'telegram-wait',
     mode: 'free',
     remote: true,
     objective: ['Телега на панели задач — жми.', 'Иконка с самолётиком, малышка.'],
-    setup: onRemote({
-      remote: { ...IN_NOTEPAD, note: 'gift', telegram: true }, builder: BRUTE_FAILED, decrypt: ANALYZED,
-    }),
+    setup: onTelegram({ remote: CH2_DONE }),
     ...AT_TELEGRAM,
     lines: [{
       emotion: 'happy',
@@ -1089,22 +1146,347 @@ const chapter3 = chapter('Глава 3 · заглушка', [
     }],
     waitFor: 'remote:open:telegram',
   },
+  // 2. «Вы не вошли в аккаунт»
   {
     id: 'telegram-login',
     mode: 'free',
     remote: true,
-    objective: 'Тут дальше глава 3. Сесней ещё дописывает, тсс.', // TODO(автор)
-    setup: onRemote({
-      remote: { ...IN_NOTEPAD, windows: [...IN_NOTEPAD.windows, 'telegram'], note: 'gift', telegram: true },
-      builder: BRUTE_FAILED,
-      decrypt: ANALYZED,
+    objective: ['Жми „Войти“ в телеге.', '„Войти“, малышка. Щас разберёмся.'],
+    setup: onTelegram(),
+    ...AT_TG_LOGIN,
+    lines: [{
+      emotion: 'sly',
+      ...AT_TG_LOGIN,
+      text: [
+        'Разлогинился, конспиратор. Ничего, жми „Войти“.',
+        'Не вошёл он, видите ли. Ща войдём за него — жми „Войти“.',
+        'Вышел из аккаунта? Сесней, ну ты параноик. Жми „Войти“, малышка.',
+      ],
+    }],
+    waitFor: 'tg:login',
+  },
+  // 3. Нужен номер — он в конфиге доксер-телефона
+  {
+    id: 'tg-phone',
+    mode: 'free',
+    objective: [
+      'Карта, сеть сеснея, доксер-телефон. Номер — там.',
+      'Номер ищи в конфиге доксер-телефона на карте.',
+    ],
+    setup: onTelegram({ remote: { tg: 'phone' } }),
+    ...AT_MAP_TAB,
+    lines: [{
+      emotion: 'sly',
+      ...AT_MAP_TAB,
+      text: [
+        'Номер у нас есть — глянь конфиг доксер-телефона на карте.',
+        'Номер? Да легко. Глянь конфиг доксер-телефона на карте.',
+        'Номер у нас есть, малышка. На карте — доксер-телефон, в конфиге.',
+      ],
+    }],
+    waitFor: 'map:open:doxphone',
+    shortcuts: { 'map:hack:doxphone': 'phone-hack' },
+  },
+  // 4. Карточка телефона: номер замазан
+  {
+    id: 'phone-card',
+    mode: 'free',
+    layer: 'sesnei',
+    objective: ['Жми „Взломать“ у телефона.', 'Телефон, кнопка „Взломать“. Вскроем — и номер наш.'],
+    setup: onTelegram({ tab: 'map', remote: { tg: 'phone' } }),
+    ...AT_PHONE_HACK,
+    lines: [{
+      emotion: 'sly',
+      ...AT_PHONE_HACK,
+      text: [
+        'Номер замазал, хитрец. Ломаем телефон — жми „Взломать“.',
+        'Половину номера спрятал. Не беда — жми „Взломать“, малышка.',
+        'Ну и кто так номера прячет, а? „Взломать“, Бульбик.',
+      ],
+    }],
+    waitFor: 'map:hack:doxphone',
+  },
+  // 5. Взлом: Сэнди сама
+  {
+    id: 'phone-hack',
+    mode: 'free',
+    objective: 'Ломаю телефон. Не дыши.',
+    setup: onTelegram({ tab: 'map', remote: { tg: 'phone' }, phone: { status: 'hacking' } }),
+    ...AT_PHONE_CARD,
+    onEnter: play('phone:play:hack'),
+    waitFor: 'phone:hacked',
+  },
+  // 6. Перехват SMS: включить переадресацию
+  {
+    id: 'phone-forward',
+    mode: 'free',
+    layer: 'sesnei',
+    objective: ['Включай переадресацию в карточке телефона.', 'Тумблер „Переадресация“, малышка. Щёлк.'],
+    setup: onTelegram({ tab: 'map', remote: { tg: 'phone' }, phone: HACKED }),
+    ...AT_FORWARD,
+    lines: [{
+      emotion: 'happy',
+      ...AT_FORWARD,
+      text: [
+        'Включай переадресацию — код от телеги прилетит нам.',
+        'Телефон наш! Включай переадресацию — код от телеги прилетит нам.',
+        'Щёлкни переадресацию, малышка. Код от телеги прилетит нам, а не ему.',
+      ],
+    }],
+    waitFor: 'phone:forward:on',
+  },
+  // 7. Номер — в Телеграм, «Получить код». Шаг кончается, когда SMS долетела
+  {
+    id: 'tg-number',
+    mode: 'free',
+    remote: true,
+    objective: ['Номер — в телегу, и жми „Получить код“.', 'Разверни стол: номер в телегу, „Получить код“.'],
+    setup: onTelegram({ tab: 'map', remote: { tg: 'phone' }, phone: FORWARD }),
+    ...AT_TG_SEND,
+    lines: [{
+      emotion: 'sly',
+      ...AT_TG_SEND,
+      text: [
+        'Теперь в телегу: номер — и „Получить код“.',
+        'Номер списала? В телегу его, и жми „Получить код“.',
+        'Всё, ловушка стоит. Номер в телегу — и „Получить код“.',
+      ],
+    }],
+    waitFor: 'phone:sms',
+  },
+  // 8. Код перехвачен
+  {
+    id: 'tg-code',
+    mode: 'free',
+    remote: true,
+    objective: [
+      'Вбивай код из SMS. Он в уведомлении и в карточке телефона.',
+      'Код, малышка. Пять цифр — и мы внутри.',
+    ],
+    setup: onTelegram({ remote: { tg: 'code' }, phone: { ...GOT_SMS, toast: true } }),
+    ...AT_TG_CODE,
+    lines: [{
+      emotion: 'happy',
+      ...AT_TG_CODE,
+      text: [
+        'Попался! Код у нас — вон, в уведомлении. Вбивай.',
+        'Перехватили! Сесней даже не пикнул. Вбивай код, малышка.',
+        'Код прилетел к нам, а не к нему. Вбивай, Бульбик.',
+      ],
+    }],
+    waitFor: 'tg:signed',
+  },
+  // 9. Это не основной аккаунт
+  {
+    id: 'tg-secret',
+    mode: 'free',
+    remote: true,
+    objective: ['Открой любой чат.', 'Тыкай в чат, малышка. Глянем, с кем он шепчется.'],
+    setup: onTelegram({ remote: SIGNED, phone: GOT_SMS }),
+    ...AT_TG_ME,
+    lines: [
+      { emotion: 'shock', ...AT_TG_ME, text: 'Это не его основной...' },
+      {
+        emotion: 'sly',
+        ...AT_TG_CHATS,
+        text: [
+          'У сеснея есть СЕКРЕТНЫЙ аккаунт?! Ну-ка.',
+          'У сеснея есть СЕКРЕТНЫЙ аккаунт?! Ну-ка, ну-ка.',
+          'СЕКРЕТНЫЙ аккаунт?! Сесней, ну ты и шпион. Ну-ка.',
+        ],
+      },
+    ],
+    waitFor: 'tg:chat',
+  },
+  // 10. История очищена — но кэш остался
+  {
+    id: 'tg-cleared',
+    mode: 'free',
+    remote: true,
+    objective: [
+      'Проводник → AppData → Telegram → tdata → cache.',
+      'Кэш телеги, малышка. AppData, помнишь? Там, в tdata.',
+    ],
+    setup: onTelegram({ remote: SIGNED, phone: GOT_SMS }),
+    ...AT_TG_CLEARED,
+    lines: [
+      {
+        emotion: 'angry',
+        ...AT_TG_CLEARED,
+        text: ['Почистил, жук.', 'Почистил, жук! Всё до последнего сообщения.', 'Ах ты ж... Почистил, жук.'],
+      },
+      {
+        emotion: 'sly',
+        ...AT_EXPLORER,
+        text: [
+          'Но кэш-то остался — помнишь AppData?',
+          'Но кэш-то остался — помнишь AppData? Дуй в проводник.',
+          'Только про кэш забыл. Помнишь AppData, малышка?',
+        ],
+      },
+    ],
+    waitFor: 'remote:folder:cache',
+    shortcuts: { 'decrypt:add:cache': 'cache-loaded' },
+  },
+  // 11. cache.tdb — в дешифратор
+  {
+    id: 'cache-found',
+    mode: 'free',
+    remote: true,
+    objective: ['cache.tdb — в дешифратор. Мышкой на вкладку или кнопкой.', 'Тащи кэш в дешифратор, малышка.'],
+    setup: onTelegram({ remote: IN_CACHE, phone: GOT_SMS }),
+    ...AT_TG_BANNER,
+    lines: [{
+      emotion: 'happy',
+      ...AT_TG_BANNER,
+      text: [
+        'Вот он, кэш. Тащи в дешифратор — или жми кнопку.',
+        'cache.tdb, родненький. В дешифратор его, малышка.',
+        'Нашёлся! Перетащи на „Дешифратор“ — и посмотрим, что он там тёр.',
+      ],
+    }],
+    waitFor: 'decrypt:add:cache',
+  },
+  // 12. Анализ кэша
+  {
+    id: 'cache-loaded',
+    mode: 'free',
+    objective: ['Жми „Анализ“.', '„Анализ“, малышка.'],
+    setup: onTelegram({
+      tab: 'decrypt', remote: IN_CACHE, phone: GOT_SMS, decrypt: CACHE,
     }),
-    ...atWin('telegram', 'right'),
-    waitFor: 'chapter3:start', // TODO: глава 3
+    ...AT_ANALYZE,
+    lines: [{
+      emotion: 'sly',
+      ...AT_ANALYZE,
+      text: ['Загрузили. Жми „Анализ“.', 'Ну-ка, что там в кэше. Жми „Анализ“.'],
+    }],
+    waitFor: 'decrypt:analyze',
+  },
+  {
+    id: 'cache-analyze',
+    mode: 'free',
+    objective: 'Ковыряю кэш. Секунду.',
+    setup: onTelegram({
+      tab: 'decrypt', remote: IN_CACHE, phone: GOT_SMS, decrypt: { ...CACHE, running: true },
+    }),
+    ...AT_ANALYZE,
+    onEnter: play('decrypt:play:analyze'),
+    waitFor: 'decrypt:done',
+  },
+  // 13. Восстановить историю
+  {
+    id: 'cache-restore-ask',
+    mode: 'free',
+    objective: ['Жми „Восстановить“.', '„Восстановить“, малышка. Вернём всё, что он стёр.'],
+    setup: onTelegram({
+      tab: 'decrypt', remote: IN_CACHE, phone: GOT_SMS, decrypt: CACHE_READ,
+    }),
+    ...AT_RESTORE,
+    lines: [{
+      emotion: 'happy',
+      ...AT_RESTORE,
+      text: [
+        'Кэш живой! Жми „Восстановить“.',
+        'Ха, всё на месте, только побито чуть. Жми „Восстановить“.',
+        'Сесней, ты чат потёр, а кэш забыл. Жми „Восстановить“, малышка.',
+      ],
+    }],
+    waitFor: 'decrypt:restore',
+  },
+  {
+    id: 'cache-restore',
+    mode: 'free',
+    objective: 'Восстанавливаю. Не дёргай.',
+    setup: onTelegram({
+      tab: 'decrypt', remote: IN_CACHE, phone: GOT_SMS, decrypt: { ...CACHE_READ, restoring: true },
+    }),
+    ...AT_RESTORE,
+    onEnter: play('decrypt:play:restore'),
+    waitFor: 'decrypt:restored',
+  },
+  // 14. История проявляется в Телеграме: стол разворачивается сам
+  {
+    id: 'tg-restore',
+    mode: 'free',
+    objective: 'Возвращаю переписки. Смотри.',
+    setup: onTelegram({ remote: { ...IN_CACHE, windows: RESTORED.windows }, phone: GOT_SMS, decrypt: CACHE_DONE }),
+    onEnter: play('remote:play:restore'),
+    waitFor: 'tg:restored',
+  },
+  // 15. Переписки вернулись: ищем ключ
+  {
+    id: 'tg-history',
+    mode: 'free',
+    remote: true,
+    objective: [
+      'Читай чаты. Он где-то проболтался про папку.',
+      'Листай переписки, малышка. Ищем что-то про папку.',
+    ],
+    setup: onTelegram({ remote: RESTORED, phone: GOT_SMS, decrypt: CACHE_DONE }),
+    ...AT_TG_CHATS,
+    lines: [{
+      emotion: 'happy',
+      ...AT_TG_CHATS,
+      text: [
+        'Есть! Всё вернулось. Читай, малышка — он где-то проболтался.',
+        'Вот они, голубчики. Читай всё — ищем, где он про папку писал.',
+        'Восстановили! Ну, сесней, посмотрим, с кем ты шепчешься.',
+      ],
+    }],
+    waitFor: 'tg:key:seen',
+  },
+  // 16. Ключ в переписке. Отправила в дешифратор — часть 1 кончилась (ch3:key-loaded)
+  {
+    id: 'tg-key',
+    mode: 'free',
+    remote: true,
+    objective: [
+      'Жми „Отправить в дешифратор“ на сообщении с ключом.',
+      'Ключ — в дешифратор, малышка. Кнопка прямо на нём.',
+    ],
+    setup: onTelegram({ remote: { ...RESTORED, chat: KEY_CHAT }, phone: GOT_SMS, decrypt: CACHE_DONE }),
+    ...AT_KEY_MSG,
+    lines: [
+      {
+        emotion: 'shock',
+        ...AT_KEY_MSG,
+        text: [
+          'Стоп. „От папки“?! Это ключ! Зашифрованный, правда.',
+          'Стоп-стоп. „От папки“?! Это же ключ! Зашифрованный, зараза.',
+        ],
+      },
+      {
+        emotion: 'sly',
+        ...AT_KEY_SEND,
+        text: [
+          'Кидай его в дешифратор — кнопка прямо на сообщении.',
+          'Ничего, и не такое вскрывали. В дешифратор его, малышка.',
+        ],
+      },
+    ],
+    waitFor: 'decrypt:add:key',
+    onDone: play('ch3:key-loaded'),
   },
 ]);
 
-export const story = [...intro, ...tour, ...chapter1A, ...chapter1B, ...chapter1C, ...chapter2, ...chapter3];
+// TODO: глава 3, часть 2 — «Расшифровать» ключ. Пока заглушка: шаг стоит, пока не напишут продолжение
+const chapter3b = chapter('Глава 3 · часть 2 · заглушка', [
+  {
+    id: 'key-loaded',
+    mode: 'free',
+    objective: 'Ключ у нас. Дальше — часть 2, сесней ещё дописывает, тсс.', // TODO(автор)
+    setup: onTelegram({
+      tab: 'decrypt', remote: RESTORED, phone: GOT_SMS, decrypt: KEY_LOADED,
+    }),
+    ...AT_DECODE,
+    waitFor: 'ch3:part2', // TODO: часть 2
+  },
+]);
+
+export const story = [
+  ...intro, ...tour, ...chapter1A, ...chapter1B, ...chapter1C, ...chapter2, ...chapter3, ...chapter3b,
+];
 
 // Шаги, на которых нужна разведка / Химера
 const RECON_STEPS = ['station-exploit', 'station-recon', 'scout-build', 'scout-4-misses'];
@@ -1146,7 +1528,22 @@ const NOT_BRUTE = {
 
 // Глава 2: шаги после встречи с зашифрованной папкой
 const BEFORE_BRUTE = ['brute-open', 'brute-form', 'brute-filled', 'brute-tried-rockyou', 'brute-tried-two'];
-const AFTER_SCAN = ['dump-ready', 'decrypt-ready', 'decrypt-analyze', 'decrypt-key', 'notepad-open', 'gift-note'];
+const CH3 = [...chapter3, ...chapter3b].map(({ id }) => id);
+const AFTER_SCAN = ['dump-ready', 'decrypt-ready', 'decrypt-analyze', 'decrypt-key', 'notepad-open', 'gift-note', ...CH3];
+
+// Глава 3: до неё; до входа в Телеграм; вошли, а история ещё очищена
+const BEFORE_CH3 = [...chapter1A, ...chapter1B, ...chapter1C, ...chapter2].map(({ id }) => id);
+const TG_LOGGING = ['telegram-wait', 'telegram-login', 'tg-phone', 'phone-card', 'phone-hack', 'phone-forward',
+  'tg-number', 'tg-code'];
+const TG_CLEARED = ['tg-cleared', 'cache-found', 'cache-loaded', 'cache-analyze', 'cache-restore-ask', 'cache-restore'];
+const CACHE_LATER = {
+  emotion: 'sly',
+  text: [
+    'Кэш телеги... запомни, вдруг пригодится.',
+    'Ого, кэш телеги. Запомни, где лежит, — вдруг пригодится.',
+    'tdata, кэш... Пока не трогаем, но запомни.',
+  ],
+};
 
 // Реакции на события в режиме comment. Значение — реплика или массив (берётся случайная).
 // step — реакция только на этом шаге; без step — всегда.
@@ -1240,14 +1637,27 @@ export const comments = {
       'Бедолагу-то за что? Ломаем сеснея, а не калек.',
     ],
   },
-  'map:hack:doxphone': {
-    emotion: 'sly',
-    text: [
-      'Малышка, давай сначала разберёмся со станцией)',
-      'Телефончик на сладкое. Сперва станция.',
-      'Аппетит у тебя, уважаю. Но сначала станция.',
-    ],
-  },
+  // Доксер-телефон: в главах 1–2 рано; в главе 3 «Взломать» работает (ждут шаги tg-phone и phone-card)
+  'map:hack:doxphone': [
+    {
+      step: BEFORE_CH3,
+      emotion: 'sly',
+      text: [
+        'Малышка, давай сначала разберёмся со станцией)',
+        'Телефончик на сладкое. Сперва станция.',
+        'Аппетит у тебя, уважаю. Но сначала станция.',
+      ],
+    },
+    {
+      step: ['telegram-wait', 'telegram-login'],
+      emotion: 'sly',
+      text: [
+        'Телефон подождёт. Сначала глянем, что там в телеге.',
+        'Не гони, малышка. Сперва телега — потом посмотрим, нужен ли он.',
+        'Телефончик никуда не денется. Давай в телегу.',
+      ],
+    },
+  ],
   // Станция: сборки Химеры ещё нет (первый раз отвечает шаг station-exploit)
   'map:hack:station': [
     {
@@ -1487,14 +1897,27 @@ export const comments = {
       'Ага, щас. Запустишь — и я тебя час не увижу.',
     ],
   },
-  'remote:cache:*': {
-    emotion: 'sly',
-    text: [
-      'Кэш телеги... запомни, вдруг пригодится.',
-      'Ого, кэш телеги. Запомни, где лежит, — вдруг пригодится.',
-      'tdata, кэш... Пока не трогаем, но запомни.',
-    ],
-  },
+  'remote:cache:*': [
+    { step: [...BEFORE_CH3, ...TG_LOGGING], ...CACHE_LATER },
+    {
+      step: TG_CLEARED,
+      emotion: 'normal',
+      text: ['Не то. Нам cache.tdb.', 'Это мусор. cache.tdb ищи.', 'Мимо, малышка. Нам cache.tdb.'],
+    },
+  ],
+  // cache.tdb: до входа в Телеграм — просто кэш, после — в дешифратор
+  'remote:tdb:*': [
+    { step: [...BEFORE_CH3, ...TG_LOGGING], ...CACHE_LATER },
+    {
+      step: TG_CLEARED,
+      emotion: 'happy',
+      text: [
+        'Его — в дешифратор! Мышкой на вкладку или кнопкой сверху.',
+        'Вот он. Тащи на „Дешифратор“, малышка.',
+        'Да-да, этот. В дешифратор его.',
+      ],
+    },
+  ],
   'remote:image:*': {
     emotion: 'happy',
     text: [
@@ -1674,6 +2097,91 @@ export const comments = {
       'Ха. Это было бы слишком просто даже для сеснея.',
     ],
   },
+
+  // ---------- Глава 3: Телеграм и доксер-телефон ----------
+
+  // Вход: не тот номер / код ушёл сеснею (переадресации нет) / не тот код
+  'tg:phone:wrong': {
+    emotion: 'normal',
+    text: [
+      'Не тот номер. Глянь конфиг доксер-телефона.',
+      'Мимо, малышка. Номер — в карточке доксер-телефона на карте.',
+      'Это чей вообще номер? Сверь с конфигом телефона.',
+      'Не-а. Его номер в конфиге доксер-телефона, списывай.',
+    ],
+  },
+  'tg:code:lost': {
+    emotion: 'angry',
+    ...AT_MAP_TAB,
+    text: [
+      'Код ушёл сеснею на телефон. Сначала переадресация!',
+      'Блин, код улетел ему на телефон! Сначала переадресация, малышка.',
+      'Стоп! Без переадресации код уходит прямо сеснею. Включи её на карте.',
+      'Он же сейчас SMS увидит! Переадресацию сначала, Бульбик.',
+    ],
+  },
+  'tg:code:wrong': {
+    emotion: 'normal',
+    ...AT_TG_CODE,
+    text: [
+      'Не тот код. Глянь уведомление или карточку телефона.',
+      'Мимо. Код — в истории SMS у доксер-телефона.',
+      'Цифры перепутала, малышка. Сверь с SMS.',
+      'Не-а. Свежий код — последний в истории SMS.',
+    ],
+  },
+  // Новый код (попросила ещё раз). {code} — сам код
+  'phone:sms': {
+    step: 'tg-code',
+    emotion: 'happy',
+    ...AT_TG_CODE,
+    text: ['Свежий код: {code}. Вбивай.', 'Ещё один прилетел — {code}.', 'Новый код, {code}. Старый уже не годится.'],
+  },
+  'phone:forward:off': {
+    step: ['tg-number', 'tg-code'],
+    emotion: 'angry',
+    ...AT_FORWARD,
+    text: [
+      'Эй, зачем выключила? Код уйдёт сеснею!',
+      'Не-не-не, переадресацию на место! Иначе спалимся.',
+      'Выключила?! Он же SMS увидит. Включай обратно.',
+    ],
+  },
+  'phone:forward:on': {
+    step: ['tg-number', 'tg-code'],
+    emotion: 'happy',
+    text: ['Во, так-то лучше.', 'Вот, другое дело.', 'Умничка. Теперь всё прилетит нам.'],
+  },
+  // История ещё очищена — в любом чате пусто
+  'tg:chat': {
+    step: TG_CLEARED,
+    emotion: 'sly',
+    text: [
+      'Тоже пусто. Везде подчистил, параноик.',
+      'И тут пусто. Говорю же — кэш, малышка.',
+      'Пусто-пусто. Кэш в AppData, помнишь?',
+    ],
+  },
+  // Клик по битому куску или сообщению
+  'tg:broken': {
+    emotion: 'normal',
+    text: [
+      'Не восстановилось. Кэш побит, сорян.',
+      'Тут всё в труху, малышка. Кэш побит.',
+      'Сесней хорошо потёр — этот кусок не вытащить.',
+      'Битое. Даже я не вытяну, прости.',
+    ],
+  },
+  // TODO(часть 2): «Расшифровать» ключ. Пока Сэнди тянет время
+  'decrypt:decode:key': {
+    emotion: 'sly',
+    ...AT_DECODE,
+    text: [
+      'Погоди, малышка. Дай прикинуть, чем его вскрывать.',
+      'Ща-ща. Шифр хитрый, дай подумать.',
+      'Не торопись. Тут с наскоку не выйдет.',
+    ],
+  },
 };
 
 
@@ -1744,6 +2252,7 @@ export const mapTexts = {
   exploitDone: 'станция наша',
   exploitDenied: 'доступ запрещён',
   granted: 'доступ разрешён',
+  phoneHacking: 'взлом…',
   go: 'Перейти',
   enter: 'Войти',
   denied: 'ДОСТУП ЗАПРЕЩЁН',
@@ -1754,6 +2263,7 @@ export const mapTexts = {
     ip: 'ip',
     mac: 'mac',
     kind: 'тип',
+    phone: 'номер',
     os: 'ос',
     ports: 'порты',
     status: 'статус',
@@ -1878,7 +2388,7 @@ export const remoteTexts = {
   apps: {
     explorer: 'Проводник',
     notepad: 'Блокнот',
-    telegram: 'Telegram',
+    telegram: 'Телеграм',
     viewer: 'Фотографии',
     locked: 'Папка зашифрована',
   },
@@ -1894,9 +2404,12 @@ export const remoteTexts = {
     scanning: 'сканирование…',
     scanStages: ['чтение папки…', 'поиск заголовка…', 'выгрузка header.dump…'],
     scanDone: 'header.dump сохранён в «Загрузки»',
-    banner: {
-      title: 'header.dump',
-      text: 'заголовок зашифрованной папки',
+    // Плашка над списком: файл для дешифратора (ключ — id в DECRYPT_FILES)
+    banners: {
+      header: { title: 'header.dump', text: 'заголовок зашифрованной папки' },
+      cache: { title: 'cache.tdb', text: 'кэш переписок Телеграма' },
+    },
+    send: {
       send: 'Отправить в дешифратор',
       sent: 'Открыть в дешифраторе',
       hint: 'или перетащи файл на вкладку «Дешифратор»',
@@ -1918,7 +2431,54 @@ export const remoteTexts = {
     note: 'владелец: sesnei',
   },
   viewer: { title: 'Фотографии', prev: 'Предыдущее', next: 'Следующее', placeholder: 'фото скоро будет' },
-  telegram: { title: 'Telegram', login: 'Войдите в аккаунт', phone: 'номер телефона', next: 'Далее' },
+  // Глава 3. Переписки — data/chats.js
+  telegram: {
+    title: 'Телеграм',
+    out: { title: 'Вы не вошли в аккаунт', text: 'Войдите, чтобы открыть чаты', login: 'Войти' },
+    phone: {
+      title: 'Вход по номеру',
+      text: 'Введите номер телефона — пришлём код в SMS',
+      placeholder: '+7 900 000-00-00',
+      send: 'Получить код',
+      empty: 'введи номер',
+      wrong: 'аккаунт с таким номером не найден',
+    },
+    code: {
+      title: 'Код из SMS',
+      text: 'Мы отправили код на {phone}',
+      placeholder: '•••••',
+      send: 'Войти',
+      empty: 'введи код',
+      wrong: 'неверный код',
+      resend: 'Отправить ещё раз',
+      resent: 'код отправлен ещё раз',
+      back: 'Другой номер',
+    },
+    lost: 'код отправлен в SMS на этот номер',
+    me: { name: 'sesnei_secret', status: 'секретный аккаунт', letter: 'S' },
+    chats: 'Чаты',
+    search: 'Поиск',
+    pick: 'Выберите чат',
+    cleared: 'История очищена',
+    seen: 'был(а) недавно',
+    input: 'Сообщение',
+    you: 'Вы:',
+    broken: '▓▓ ДАННЫЕ УДАЛЕНЫ ▓▓',
+    unrestored: 'сообщение не восстановлено',
+    send: 'Отправить в дешифратор',
+    sent: 'Открыть в дешифраторе',
+  },
+};
+
+// Глава 3: доксер-телефон, перехват SMS (modules/phone.js). Номер — в конфиге узла (data/nodes.js)
+export const phoneTexts = {
+  title: 'Перехват SMS',
+  forward: 'Переадресация на мастертул',
+  history: 'история SMS',
+  empty: 'пока пусто',
+  sms: 'Telegram code: {code}',
+  toast: 'SMS перехвачено',
+  from: 'doxer-phone · {number}',
 };
 
 // Дешифратор (общий на всю игру). Файлы и результаты анализа — DECRYPT_FILES в data/files.js
@@ -1932,6 +2492,9 @@ export const decryptTexts = {
   loaded: 'загружен',
   analyzed: 'проанализирован',
   analyze: 'Анализ',
+  restore: 'Восстановить',
+  restored: 'восстановлен',
+  decode: 'Расшифровать',
   output: 'Вывод',
   idle: 'загрузи файл, чтобы начать',
   ready: 'файл загружен · жми «Анализ»',

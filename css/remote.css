@@ -392,7 +392,8 @@ button.fx-crumb:hover { background: rgb(255 255 255 / .06); }
 .fx-item[data-kind="folder"] .fx-name > .rd-icon { color: #D9B66A; }
 .fx-item[data-kind="image"] .fx-name > .rd-icon { color: #8FB8E8; }
 .fx-item[data-kind="dump"] .fx-name > .rd-icon { color: var(--accent); }
-.fx-item[data-kind="dump"] { cursor: grab; }
+.fx-item[data-kind="tdb"] .fx-name > .rd-icon { color: var(--accent); }
+.fx-item.is-draggable { cursor: grab; }
 .fx-empty { padding: 30px; color: var(--dim); text-align: center; }
 
 /* Зашифрованная папка: красная, с замком, имя — смаз */
@@ -570,27 +571,4 @@ body.is-dragging-file #tab-decrypt.is-drop-over { background: rgb(124 224 195 / 
 .pv-bar { display: flex; align-items: center; justify-content: center; gap: 10px; height: 38px; color: var(--muted); font-size: 12px; }
 .pv-bar .rw-btn { height: 30px; border-radius: 6px; }
 
-/* ---------- Телеграм (заглушка главы 3) ---------- */
-.tg {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  height: 100%;
-  padding: 24px 36px;
-  text-align: center;
-}
-.tg-logo {
-  display: grid;
-  place-items: center;
-  width: 64px;
-  height: 64px;
-  background: rgb(124 224 195 / .1);
-  border-radius: 50%;
-}
-.tg-logo .rd-icon { width: 30px; height: 30px; color: var(--accent); }
-.tg-title { font-size: 16px; font-weight: 500; }
-.tg-text { color: var(--muted); font-size: 12.5px; }
-.tg .input { height: 36px; font-size: 12px; }
-.tg .input:disabled { opacity: .5; }
+/* Телеграм — css/telegram.css */

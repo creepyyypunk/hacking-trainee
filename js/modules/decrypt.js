@@ -3,6 +3,8 @@
 // Файл попадает сюда кнопкой «Отправить в дешифратор», перетаскиванием из проводника стола
 // (на вкладку или в зону загрузки) или через «выбери».
 // Анализ запускает сценарий: клик — событие decrypt:analyze, сцена — decrypt:play:analyze.
+// Глава 3: кэш Телеграма после анализа восстанавливается (decrypt:restore → сцена decrypt:play:restore),
+// key.enc из переписки виден сразу, «Расшифровать» — decrypt:decode:key (дальше — часть 2 главы 3).
 
 import { emit, on } from '../bus.js';
 import { animate, wait } from '../clock.js';
@@ -21,13 +23,20 @@ const defaults = () => ({
   selected: null, // выбранный в списке
   analyzed: [],   // уже проанализированные: результат и поле ключа видны сразу
   running: false, // идёт анализ
+  restoring: false, // идёт восстановление (кэш Телеграма)
+  restored: [],     // уже восстановленные
 });
 const state = defaults();
 
 // Откуда файл берётся в игре: пока условия нет, в «выбери» его не видно
 const AVAILABLE = {
   header: () => remote.scan === 'done',
+  cache: () => remote.tg === 'in',              // вошли в секретный аккаунт — кэш его переписок
+  key: () => remote.history === 'restored',     // ключ лежит в восстановленной переписке
 };
+
+// Файл уже можно достать со станции (проводник показывает плашку и даёт перетащить)
+export const canSend = (id) => Boolean(AVAILABLE[id]?.());
 
 let view = null;   // открытое окно: { root, render }
 let keyValue = ''; // введённый ключ живёт до перезагрузки (и пока окно закрыто)
@@ -36,13 +45,15 @@ let keyHint = '';
 export function initDecrypt() {
   registerTab('decrypt', mountDecrypt);
   on('decrypt:play:analyze', playAnalyze);
+  on('decrypt:play:restore', playRestore);
 }
 
 // ---------- Состояние ----------
 
 export const getStatus = () => {
-  const files = state.files.map((id) => `${id}${state.analyzed.includes(id) ? ' ✓' : ''}`).join(', ') || '—';
-  return `${files}${state.running ? ' · анализ' : ''}`;
+  const mark = (id) => (state.restored.includes(id) ? ' ✓✓' : state.analyzed.includes(id) ? ' ✓' : '');
+  const files = state.files.map((id) => `${id}${mark(id)}`).join(', ') || '—';
+  return `${files}${state.running ? ' · анализ' : ''}${state.restoring ? ' · восстановление' : ''}`;
 };
 
 export const hasFile = (id) => state.files.includes(id);
@@ -73,6 +84,8 @@ export function sendToDecrypt(id) {
 function addFile(id) {
   const added = !state.files.includes(id);
   if (added) state.files = [...state.files, id];
+  // Анализ не нужен — итог виден сразу
+  if (DECRYPT_FILES[id].instant && !state.analyzed.includes(id)) state.analyzed = [...state.analyzed, id];
   state.selected = id;
   view?.render();
   if (added) emit(`decrypt:add:${id}`);
@@ -110,11 +123,12 @@ function mountDecrypt({ body }) {
       </section>`;
 
     fillFiles(root.querySelector('.dc-files'));
+    const busy = state.running || state.restoring;
     const analyze = root.querySelector('.dc-analyze');
-    analyze.disabled = !state.selected || state.running;
+    analyze.disabled = !state.selected || busy || Boolean(DECRYPT_FILES[state.selected]?.instant);
     analyze.addEventListener('click', onAnalyze);
     root.querySelector('.dc-pick').addEventListener('click', togglePicker);
-    root.querySelector('.dc-side').inert = state.running;
+    root.querySelector('.dc-side').inert = busy;
     watchNativeDrop(root.querySelector('.dc-drop'));
 
     const file = DECRYPT_FILES[state.selected];
@@ -140,7 +154,7 @@ function fillFiles(list) {
     const button = addText(item, 'button', `dc-file ${id === state.selected ? 'is-active' : ''}`, '');
     button.type = 'button';
     addText(button, 'span', 'dc-file-name', file.name);
-    addText(button, 'span', 'dc-file-note', `${file.size} · ${state.analyzed.includes(id) ? TEXT.analyzed : TEXT.loaded}`);
+    addText(button, 'span', 'dc-file-note', `${file.size} · ${fileStatus(id)}`);
     button.addEventListener('click', () => {
       if (state.selected === id) return;
       state.selected = id;
@@ -149,13 +163,19 @@ function fillFiles(list) {
   }
 }
 
+function fileStatus(id) {
+  if (state.restored.includes(id)) return TEXT.restored;
+  if (state.analyzed.includes(id) && !DECRYPT_FILES[id].instant) return TEXT.analyzed;
+  return TEXT.loaded;
+}
+
 // «выбери»: файлы, которые уже можно достать со станции
 function togglePicker() {
   const picker = view.root.querySelector('.dc-picker');
   picker.hidden = !picker.hidden;
   if (picker.hidden) return;
   picker.replaceChildren();
-  const ids = Object.keys(DECRYPT_FILES).filter((id) => AVAILABLE[id]?.());
+  const ids = Object.keys(DECRYPT_FILES).filter(canSend);
   if (!ids.length) addText(picker, 'p', 'dc-picker-empty', TEXT.pickEmpty);
   for (const id of ids) {
     const button = addText(picker, 'button', 'dc-picker-item', '');
@@ -218,6 +238,81 @@ async function showResult(file, animated) {
     }
   }
   if (file.key) addKeyForm(box);
+  if (file.restore) addRestore(box, file);
+  if (file.decode) addDecode(box);
+}
+
+// ---------- Восстановление (кэш Телеграма) ----------
+
+// Вопрос и кнопка; во время сцены — ещё полоса и лог, после — итог
+function addRestore(box, file) {
+  const id = state.selected;
+  const done = state.restored.includes(id);
+  const section = addText(box, 'section', 'dc-restore', '');
+  addText(section, 'p', `dc-restore-question ${done ? 'is-done' : ''}`, done ? file.restore.done : file.restore.question);
+  if (!done) {
+    const button = addText(section, 'button', 'btn dc-restore-btn', TEXT.restore);
+    button.type = 'button';
+    button.id = 'decrypt-restore';
+    button.disabled = state.restoring;
+    button.addEventListener('click', () => {
+      if (state.restoring) return;
+      play('key');
+      emit('decrypt:restore', { file: id });
+    });
+  }
+  if (!done && !state.restoring) return;
+  section.insertAdjacentHTML('beforeend', '<div class="run-bar"><div class="run-fill"></div></div>');
+  const log = addText(section, 'ol', 'dc-log', '');
+  if (done) {
+    for (const line of file.restore.log) addText(log, 'li', '', `› ${line}`);
+    section.querySelector('.run-fill').style.transform = 'scaleX(1)';
+  }
+}
+
+async function playRestore() {
+  const id = state.selected;
+  const file = DECRYPT_FILES[id];
+  if (!file?.restore) return;
+  if (!view) openTab('decrypt');
+  state.restoring = true;
+  view.render();
+  freezeTabs(true);
+
+  const section = view.root.querySelector('.dc-restore');
+  const log = section.querySelector('.dc-log');
+  const fill = section.querySelector('.run-fill');
+  const total = T.restoreLine * file.restore.log.length;
+  compute(total + T.restoreHold);
+  fill.style.transform = 'scaleX(1)';
+  animate(fill, { transform: ['scaleX(0)', 'scaleX(1)'] }, { duration: total, easing: 'linear' });
+  play('dot');
+  for (const line of file.restore.log) {
+    decryptText(addText(log, 'li', '', ''), `› ${line}`, T.lineDecrypt);
+    play('key');
+    await wait(T.restoreLine);
+  }
+  await wait(T.restoreHold);
+
+  state.restored = [...state.restored, id];
+  state.restoring = false;
+  freezeTabs(false);
+  view.render();
+  play('confirm');
+  emit('decrypt:restored', { file: id });
+}
+
+// ---------- «Расшифровать» (ключ из переписки) ----------
+
+// Что будет по нажатию, решает часть 2 главы 3 (сценарий слушает decrypt:decode:<файл>)
+function addDecode(box) {
+  const button = addText(box, 'button', 'btn dc-decode', TEXT.decode);
+  button.type = 'button';
+  button.id = 'decrypt-decode';
+  button.addEventListener('click', () => {
+    play('key');
+    emit(`decrypt:decode:${state.selected}`);
+  });
 }
 
 function addKeyForm(box) {

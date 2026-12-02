@@ -3,9 +3,12 @@
 //
 // Папка: { title, parent, items }. Элемент: { id, kind, name, type, size, date, … }
 //   kind: folder (id — ключ папки в FOLDERS), locked (зашифрованная папка),
-//         game (ярлык), image, video, doc (.txt → Блокнот), download, cache, dump (header.dump)
+//         game (ярлык), image, video, doc (.txt → Блокнот), download, cache, tdb (cache.tdb), dump (header.dump)
 //   after: 'scan' — появляется только после скана зашифрованной папки
+//   decrypt — id в DECRYPT_FILES: файл можно отправить в дешифратор (перетащить или кнопкой), когда это позволяет сюжет
 // Клик по файлу — событие remote:<kind>:<id>, реакции Сэнди — в comments (story.js).
+
+import { KEY_MESSAGE } from './chats.js';
 
 // Боковая панель проводника, сверху вниз
 export const SIDEBAR = ['root', 'games', 'photos', 'videos', 'downloads', 'documents', 'appdata', 'locked'];
@@ -62,7 +65,7 @@ export const FOLDERS = {
     title: 'Загрузки',
     parent: 'root',
     items: [
-      { id: 'header', kind: 'dump', name: 'header.dump', type: 'Файл «DUMP»', size: '4 КБ', date: 'только что', after: 'scan' },
+      { id: 'header', kind: 'dump', name: 'header.dump', type: 'Файл «DUMP»', size: '4 КБ', date: 'только что', after: 'scan', decrypt: 'header' },
       { id: 'paranoia', kind: 'download', name: 'как_перестать_быть_параноиком.pdf', type: 'Документ PDF', size: '1,1 МБ', date: '01.12.2024 02:13' },
       { id: 'essay', kind: 'download', name: 'реферат_ФИНАЛ_точно_финал_2.docx', type: 'Документ Word', size: '86 КБ', date: '18.11.2024 04:40' },
       { id: 'mods', kind: 'download', name: 'minecraft_mods_(3).zip', type: 'Сжатая ZIP-папка', size: '214 МБ', date: '09.11.2024 17:26' },
@@ -99,6 +102,8 @@ export const FOLDERS = {
     title: 'cache',
     parent: 'tdata',
     items: [
+      // Глава 3: кэш переписок — после входа в Телеграм его можно отправить в дешифратор
+      { id: 'tdb', kind: 'tdb', name: 'cache.tdb', type: 'Файл «TDB»', size: '23 МБ', date: '01.12.2024 03:01', decrypt: 'cache' },
       { id: 'map0', kind: 'cache', name: 'map0', type: 'Файл', size: '1 КБ', date: '01.12.2024 03:01' },
       { id: 'map1', kind: 'cache', name: 'map1', type: 'Файл', size: '1 КБ', date: '01.12.2024 03:01' },
       { id: 'media', kind: 'cache', name: 'media_cache.db', type: 'Файл «DB»', size: '64 МБ', date: '01.12.2024 02:58' },
@@ -134,7 +139,10 @@ export const DOCS = {
 // ---------- Дешифратор ----------
 
 // Файлы, которые можно отправить в дешифратор. Модуль общий на всю игру: новые файлы — сюда.
-// log — строки анализа; result — [подпись, значение, danger] — итог; key — нужен ключ
+// log — строки анализа; result — [подпись, значение, danger] — итог; key — после анализа поле ключа
+// restore — после анализа «восстановить?» и кнопка: { question, log, done } (глава 3, кэш Телеграма)
+// instant — анализ не нужен: итог виден сразу, как файл загружен; decode — кнопка «Расшифровать» (ключ из чата)
+// Когда файл можно достать на станции — AVAILABLE в modules/decrypt.js
 export const DECRYPT_FILES = {
   header: {
     name: 'header.dump',
@@ -158,5 +166,55 @@ export const DECRYPT_FILES = {
       ['ключ на устройстве', 'не найден', true],
     ],
     key: true,
+  },
+  // Глава 3: кэш Телеграма из AppData — из него восстанавливаются переписки секретного аккаунта
+  cache: {
+    name: 'cache.tdb',
+    size: '23 МБ',
+    source: 'DOXER-STATION · AppData/Telegram',
+    log: [
+      'чтение файла … 23 МБ',
+      'сигнатура … TDB, кэш Telegram Desktop',
+      'шифрование кэша … локальный ключ',
+      'локальный ключ … найден в tdata',
+      'индекс сообщений … повреждён частично',
+      'аккаунт … sesnei_secret',
+      'чатов в кэше … 4',
+    ],
+    result: [
+      ['тип', 'кэш Telegram'],
+      ['аккаунт', 'sesnei_secret'],
+      ['чатов', '4'],
+      ['целостность', 'частично повреждён', true],
+    ],
+    restore: {
+      question: 'кэш Telegram · восстановить историю?',
+      log: [
+        'распаковка индекса …',
+        'сборка чатов … 1 / 4',
+        'сборка чатов … 2 / 4',
+        'сборка чатов … 3 / 4',
+        'сборка чатов … 4 / 4',
+        'битые блоки … пропущены',
+        'синхронизация с клиентом …',
+        'история восстановлена',
+      ],
+      done: 'история восстановлена · откройте Телеграм',
+    },
+  },
+  // Глава 3: зашифрованный ключ из переписки (сообщение — data/chats/injected.json)
+  key: {
+    name: 'key.enc',
+    size: '1 КБ',
+    source: 'Телеграм · переписка',
+    instant: true,
+    log: [],
+    result: [
+      ['тип', 'ключ, зашифрован'],
+      ['источник', 'Телеграм · sesnei_secret'],
+      ['содержимое', KEY_MESSAGE?.text ?? '—'],
+      ['подпись', '«не забудь, это от папки»'],
+    ],
+    decode: true,
   },
 };

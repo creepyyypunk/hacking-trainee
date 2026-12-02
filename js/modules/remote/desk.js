@@ -15,7 +15,7 @@ import { REMOTE_TIMING as T } from '../../remote-config.js';
 import { compute } from '../../sandy.js';
 import { play } from '../../sound.js';
 import { remoteTexts as TEXT } from '../../story.js';
-import { lockedApp, telegramApp, viewerApp } from './apps.js';
+import { lockedApp, viewerApp } from './apps.js';
 import {
   clampWindows, closeApp, focus, isBusy, isFocused, isWinOpen, isWinShown, minimizeApp, openApp,
   registerApp, render, resetCore, setDesk, setWinsBusy, state, syncWindows,
@@ -24,6 +24,7 @@ import { explorerApp, getScanView, resetExplorer } from './explorer.js';
 import { icon } from './icons.js';
 import { notepadApp } from './notepad.js';
 import { createSparkles } from './sparkles.js';
+import { playRestore, resetTelegram, telegramApp } from './telegram.js';
 
 // Закреплены на панели задач; остальные окна (фото, «папка зашифрована») появляются справа от них
 const PINNED = ['explorer', 'notepad', 'telegram'];
@@ -34,7 +35,7 @@ const APP_ICONS = { explorer: 'explorer', notepad: 'notepad', telegram: 'telegra
 
 // Поля, которые переносят игрока: применяются, только если сюжет и правда их поменял.
 // Игрок сам свернул стол или ушёл в другую папку — следующий шаг его обратно не дёргает
-const MOVING = ['view', 'windows', 'folder', 'note', 'photo'];
+const MOVING = ['view', 'windows', 'folder', 'note', 'photo', 'tg', 'chat'];
 
 let frame = null;   // { el, sparkles, desk, bar, apps, time, date, min, off }
 let pill = null;    // плашка свёрнутого стола в шапке
@@ -50,6 +51,7 @@ export function initRemote() {
   registerApp('telegram', telegramApp);
   on('remote:play:connect', playConnect);
   on('remote:play:scan', playScan);
+  on('remote:play:restore', playRestoreScene);
   on('map:enter:station', reconnect); // «Войти» на станции остаётся навсегда
   on('*', (name) => {
     if (name.startsWith('tab:open:') && frame && state.view === 'full') minimize();
@@ -71,7 +73,8 @@ const VIEWS = { full: 'развёрнут', mini: 'свёрнут', off: 'отк
 export const getStatus = () => {
   if (!state.open) return 'нет';
   const windows = state.windows.join(', ') || '—';
-  return `${VIEWS[state.view]} · окна: ${windows} · скан ${state.scan}${state.telegram ? ' · tg' : ''}`;
+  const tg = state.telegram ? ` · tg ${state.tg}/${state.history}${state.chat ? `/${state.chat}` : ''}` : '';
+  return `${VIEWS[state.view]} · окна: ${windows} · скан ${state.scan}${tg}`;
 };
 
 export function reset() {
@@ -82,6 +85,7 @@ export function reset() {
   frame = null;
   resetCore();
   resetExplorer();
+  resetTelegram();
   storySeen = {};
   connecting = false;
   pill.hidden = true;
@@ -358,3 +362,17 @@ async function playScan() {
   emit('remote:scan:done');
 }
 
+// Глава 3: история Телеграма восстановлена из кэша — стол разворачивается, чаты проявляются по очереди
+async function playRestoreScene() {
+  if (!frame) return;
+  if (state.view !== 'full') {
+    state.view = 'full';
+    setView('full');
+    clampWindows();
+  }
+  openApp('telegram', { silent: true });
+  setBusy(true);
+  await playRestore();
+  setBusy(false);
+  emit('tg:restored');
+}

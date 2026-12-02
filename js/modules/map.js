@@ -19,6 +19,9 @@ import { mapTexts } from '../story.js';
 import { fillText } from '../text.js';
 import { resetBreach, runBreach, runGlitch } from './breach.js';
 import { createGraph } from './map-graph.js';
+import {
+  fillPhoneCard, isHacking as isPhoneHacking, isOpen as isPhoneOpen, PHONE,
+} from './phone.js';
 import { createRun } from './run.js';
 import { breakShield } from './shield.js';
 
@@ -179,17 +182,22 @@ function fillNodeCard(body, node) {
   const list = document.createElement('dl');
   wrap.className = 'node-list';
   list.className = 'node-config';
-  for (const [field, value] of Object.entries(node.config)) {
+  for (const field of Object.keys(node.config)) {
+    const value = shownValue(node, field);
     addText(list, 'dt', '', mapTexts.fields[field]);
     const dd = addText(list, 'dd', '', '');
     dd.dataset.field = field;
     fillSmeared(dd, value);
     if (locked || veiled || isMasked(node, field)) mask(dd, value);
     if (node.open && field === 'status') showAccess(dd);
+    if (node.id === PHONE && field === 'status' && value !== node.config.status) {
+      dd.classList.add(isPhoneOpen() ? 'is-ok' : 'is-denied');
+    }
   }
   wrap.append(list);
   if ((node.open && !isScouted()) || (veiled && !locked)) addText(wrap, 'p', 'node-mask', mapTexts.masked);
   body.append(wrap);
+  if (node.id === PHONE && isPhoneOpen()) fillPhoneCard(body); // глава 3: перехват SMS
 
   if (node.open && state.station === 'open') {
     // «Войти» остаётся навсегда: после главы 1 — переподключение к столу (modules/remote/desk.js)
@@ -197,8 +205,8 @@ function fillNodeCard(body, node) {
       await act(`map:enter:${node.id}`, button);
       button.disabled = false;
     }, 'is-go');
-  } else if (node.type === 'endpoint') {
-    addAction(body, 'hack', mapTexts.hack, () => hack(node.id));
+  } else if (node.type === 'endpoint' && !(node.id === PHONE && isPhoneOpen())) {
+    addAction(body, 'hack', mapTexts.hack, () => hack(node.id)).disabled = node.id === PHONE && isPhoneHacking();
   }
   if (node.open && !isScouted()) {
     addAction(body, 'recon', mapTexts.recon, () => emit(`map:recon:${node.id}`));
@@ -206,6 +214,18 @@ function fillNodeCard(body, node) {
   if (canGo(node)) {
     addAction(body, 'go', mapTexts.go, (button) => go(node, button), 'is-go is-travel').disabled = busy;
   }
+}
+
+// Что показать в строке. У доксер-телефона до взлома номер частично скрыт (partial в nodes.js),
+// а статус говорит, как идут дела со взломом
+function shownValue(node, field) {
+  const value = node.config[field];
+  if (node.id !== PHONE) return value;
+  if (field === 'status') {
+    if (isPhoneHacking()) return mapTexts.phoneHacking;
+    return isPhoneOpen() ? mapTexts.granted : value;
+  }
+  return isPhoneOpen() ? value : node.partial?.[field] ?? value;
 }
 
 function addText(parent, tag, className, text) {

@@ -1,6 +1,7 @@
 // Проводник на доксер-станции: боковая панель, адресная строка, список файлов. Всё бутафория.
 // Данные — data/files.js, подписи — remoteTexts.explorer в story.js.
-// header.dump (после скана) можно перетащить мышью на вкладку «Дешифратор» или в его зону загрузки.
+// Файлы для дешифратора (decrypt у элемента: header.dump после скана, cache.tdb после входа в Телеграм)
+// можно перетащить мышью на вкладку «Дешифратор» или в его зону загрузки — или нажать кнопку на плашке над списком.
 
 import { emit } from '../../bus.js';
 import { FOLDERS, HOME_PATH, LOCKED, SIDEBAR } from '../../data/files.js';
@@ -8,7 +9,7 @@ import { createSmear } from '../../smear.js';
 import { play } from '../../sound.js';
 import { remoteTexts } from '../../story.js';
 import { fillText } from '../../text.js';
-import { hasFile, sendToDecrypt } from '../decrypt.js';
+import { canSend, hasFile, sendToDecrypt } from '../decrypt.js';
 import { openApp, render as renderWin, state } from './core.js';
 import { icon } from './icons.js';
 
@@ -71,7 +72,8 @@ function renderExplorer(body) {
   fillSide(root.querySelector('.fx-side'));
 
   const list = root.querySelector('.fx-list');
-  if (state.folder === 'downloads' && state.scan === 'done') root.querySelector('.fx-view').prepend(createBanner());
+  const ready = items.find(isSendable);
+  if (ready) root.querySelector('.fx-view').prepend(createBanner(ready.decrypt));
   for (const item of items) list.append(createRow(item));
   if (!items.length) addText(list, 'p', 'fx-empty', TEXT.empty);
 }
@@ -133,7 +135,10 @@ function createRow(item) {
   row.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && event.target === row) openItem(item);
   });
-  if (item.kind === 'dump') makeFileDrag(row, item.id);
+  if (isSendable(item)) {
+    row.classList.add('is-draggable');
+    makeFileDrag(row, item.decrypt);
+  }
   return row;
 }
 
@@ -154,21 +159,27 @@ export function startScan() {
   emit('remote:scan:locked'); // сцену запустит сценарий
 }
 
-// Плашка над списком «Загрузок»: header.dump готов
-function createBanner() {
+// Файл можно отправить в дешифратор (decrypt — его id в DECRYPT_FILES), и это уже позволено по сюжету
+const isSendable = (item) => Boolean(item.decrypt) && canSend(item.decrypt);
+
+// Плашка над списком: в этой папке есть файл для дешифратора (header.dump, cache.tdb)
+function createBanner(id) {
+  const text = TEXT.banners[id];
   const banner = document.createElement('div');
   banner.className = 'fx-banner';
   banner.innerHTML = `
     ${icon('dump')}
     <div class="fx-banner-text">
-      <p class="fx-banner-title">${TEXT.banner.title}</p>
-      <p>${TEXT.banner.text}</p>
+      <p class="fx-banner-title"></p>
+      <p class="fx-banner-sub"></p>
     </div>
     <button class="rd-action is-accent" type="button" data-action="send">${icon('send')}<span></span></button>`;
+  banner.querySelector('.fx-banner-title').textContent = text.title;
+  banner.querySelector('.fx-banner-sub').textContent = text.text;
   const button = banner.querySelector('button');
-  button.querySelector('span').textContent = hasFile('header') ? TEXT.banner.sent : TEXT.banner.send;
-  button.addEventListener('click', () => sendToDecrypt('header'));
-  addText(banner, 'p', 'fx-banner-hint', TEXT.banner.hint);
+  button.querySelector('span').textContent = hasFile(id) ? TEXT.send.sent : TEXT.send.send;
+  button.addEventListener('click', () => sendToDecrypt(id));
+  addText(banner, 'p', 'fx-banner-hint', TEXT.send.hint);
   return banner;
 }
 

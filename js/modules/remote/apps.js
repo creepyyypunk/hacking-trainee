@@ -1,4 +1,4 @@
-// Мелкие окна стола: «Папка зашифрована», просмотр фото, заглушка Телеграма (глава 3).
+// Мелкие окна стола: «Папка зашифрована», просмотр фото. Телеграм — telegram.js.
 
 import { emit } from '../../bus.js';
 import { FOLDERS, LOCKED } from '../../data/files.js';
@@ -89,24 +89,5 @@ export const viewerApp = {
         emit(`remote:image:${next.id}`, { name: next.name });
       });
     });
-  },
-};
-
-// ---------- Телеграм: заглушка до главы 3 ----------
-
-export const telegramApp = {
-  icon: 'telegram',
-  title: () => TEXT.telegram.title,
-  size: ({ w, h }) => ({ w: Math.min(420, w - 40), h: Math.min(420, h - 30) }),
-  // TODO: глава 3 — вход в аккаунт, переписки
-  render(body) {
-    body.innerHTML = `
-      <div class="tg">
-        <div class="tg-logo">${icon('telegram')}</div>
-        <p class="tg-title">${TEXT.telegram.title}</p>
-        <p class="tg-text">${TEXT.telegram.login}</p>
-        <input class="input" type="text" placeholder="${TEXT.telegram.phone}" disabled aria-label="${TEXT.telegram.phone}">
-        <button class="rd-action is-accent" type="button" disabled>${TEXT.telegram.next}</button>
-      </div>`;
   },
 };

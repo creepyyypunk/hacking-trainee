@@ -10,6 +10,7 @@ import * as intro from './intro.js';
 import * as builder from './modules/builder.js';
 import * as decrypt from './modules/decrypt.js';
 import * as map from './modules/map.js';
+import * as phone from './modules/phone.js';
 import * as remote from './modules/remote/desk.js';
 import * as scout from './modules/scout.js';
 import * as sandy from './sandy.js';
@@ -25,7 +26,7 @@ const SKIP_LIMIT = 500; // страховка: «Пропустить» не к�
 // Порядок важен: окно раздела (desktop) открывается, когда состояние карты уже готово.
 // Новый раздел — добавить сюда перед desktop. Стол (remote) — тоже до desktop: развернувшись, он закрывает
 // вкладку, а вкладка из setup, открываясь, сворачивает стол.
-const MODULES = [effects, sandy, screens, intro, cards, map, scout, builder, decrypt, remote, desktop];
+const MODULES = [effects, sandy, screens, intro, cards, map, phone, scout, builder, decrypt, remote, desktop];
 
 let current = null; // текущий шаг
 let running = false;
@@ -204,7 +205,7 @@ async function runTalk(step, live) {
 // чего в состоянии нет, то не трогают (при прыжке перед этим был reset).
 function buildState(step) {
   const state = {
-    tabs: {}, map: {}, scout: {}, builder: {}, remote: {}, decrypt: {},
+    tabs: {}, map: {}, phone: {}, scout: {}, builder: {}, remote: {}, decrypt: {},
   };
   // «welcome back» показывают поверх того места, куда потом вернутся
   if (step.aside) resumeStep().setup(state);

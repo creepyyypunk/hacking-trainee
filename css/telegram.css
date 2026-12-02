@@ -1,0 +1,214 @@
+/* Телеграм на столе сеснея (глава 3, js/modules/remote/telegram.js). Свой вид мессенджера, без логотипов */
+
+/* ---------- Вход ---------- */
+.tg {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  height: 100%;
+  padding: 24px 36px;
+  text-align: center;
+}
+.tg-logo {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  background: rgb(124 224 195 / .1);
+  border-radius: 50%;
+}
+.tg-logo .rd-icon { width: 30px; height: 30px; color: var(--accent); }
+.tg-box { display: grid; justify-items: center; gap: 8px; width: min(300px, 100%); }
+.tg-form { display: grid; gap: 8px; width: 100%; }
+.tg-title { font-size: 16px; font-weight: 500; }
+.tg-text { margin-bottom: 6px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.tg-input { height: 38px; font-size: 13px; text-align: center; letter-spacing: .03em; }
+.tg-input.is-code { font: 500 17px var(--mono); letter-spacing: .5em; text-indent: .5em; }
+.tg-input[aria-invalid="true"] { border-color: var(--warn); }
+.tg-hint { min-height: 16px; margin-top: 0; font-size: 12px; line-height: 16px; }
+.tg-main { justify-content: center; height: 36px; font-size: 12.5px; }
+.tg-links { display: flex; justify-content: center; gap: 18px; }
+.tg-links:empty { display: none; }
+.tg-link {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+.tg-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tg-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tg-note { min-height: 16px; color: var(--warn); font-size: 12px; line-height: 16px; }
+
+/* ---------- Мессенджер ---------- */
+.tgm { display: grid; grid-template-columns: 250px minmax(0, 1fr); height: 100%; }
+
+.tgm-side { display: flex; flex-direction: column; min-height: 0; background: #1A1B1E; border-right: 1px solid #2A2D31; }
+.tgm-me { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid #2A2D31; }
+.tgm-me-text { display: grid; min-width: 0; }
+.tgm-me-name { font: 500 13px var(--mono); }
+.tgm-me-status { justify-self: start; font-size: 11px; } /* красная с лёгким глитчем: скрытое */
+
+.tgm-ava {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  background: #8FB8E8;
+  border-radius: 50%;
+  color: #121315;
+  font-size: 14px;
+  font-weight: 600;
+}
+.tgm-ava[data-tone="1"] { background: #D9B66A; }
+.tgm-ava[data-tone="2"] { background: #B7A1E6; }
+.tgm-ava[data-tone="3"] { background: #E8A07F; }
+.tgm-ava.is-me { background: rgb(229 72 77 / .12); border: 1px solid rgb(229 72 77 / .55); color: var(--danger); font-family: var(--mono); }
+
+.tgm-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  margin: 10px 12px 6px;
+  padding: 0 11px;
+  background: #25282C;
+  border-radius: 15px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.tgm-search .rd-icon { width: 14px; height: 14px; }
+
+.tgm-list { flex: 1; min-height: 0; padding: 0 6px 8px; overflow-y: auto; scrollbar-color: var(--line) transparent; scrollbar-width: thin; }
+.tgm-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+}
+.tgm-item:hover { background: rgb(255 255 255 / .05); }
+.tgm-item.is-active { background: rgb(124 224 195 / .12); }
+.tgm-item:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.tgm-item-main { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.tgm-item-top { display: flex; justify-content: space-between; gap: 8px; }
+.tgm-item-title { overflow: hidden; color: var(--text); font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.tgm-item-time { flex: none; color: var(--dim); font-size: 11px; }
+.tgm-item-preview { overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.tgm-item-preview.is-cleared { color: var(--dim); font-style: italic; }
+
+/* Чат */
+.tgm-chat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background-color: #141517;
+  background-image: radial-gradient(rgb(255 255 255 / .035) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.tgm-pick, .tgm-cleared {
+  margin: auto;
+  padding: 5px 14px;
+  background: rgb(255 255 255 / .06);
+  border-radius: 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.tgm-head { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: #1A1B1E; border-bottom: 1px solid #2A2D31; }
+.tgm-head .tgm-ava { width: 32px; height: 32px; font-size: 13px; }
+.tgm-head-text { display: grid; }
+.tgm-head-title { font-size: 13.5px; font-weight: 500; }
+.tgm-head-sub { color: var(--dim); font-size: 11px; }
+
+/* position: relative — от него offsetTop сообщений: так чат с ключом открывается на ключе */
+.tgm-msgs {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  padding: 14px 18px;
+  overflow-y: auto;
+  scrollbar-color: var(--line) transparent;
+  scrollbar-width: thin;
+}
+.tgm-day {
+  align-self: center;
+  margin: 8px 0 4px;
+  padding: 2px 10px;
+  background: rgb(255 255 255 / .06);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.tgm-msg {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 2px 10px;
+  max-width: min(72%, 440px);
+  padding: 6px 10px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.tgm-msg.is-them { align-self: flex-start; background: #25282C; border-bottom-left-radius: 4px; }
+.tgm-msg.is-me { align-self: flex-end; background: rgb(124 224 195 / .13); border-bottom-right-radius: 4px; }
+.tgm-text { margin: 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tgm-time { margin-left: auto; color: var(--dim); font-size: 10.5px; line-height: 1.6; }
+
+/* Удалённый кусок внутри текста */
+.tgm-broken {
+  display: inline-block;
+  height: 1.7em;
+  overflow: hidden; /* глифы ▓ выше строки — не вылезают за плашку */
+  padding: 0 7px;
+  background: rgb(229 72 77 / .12);
+  border: 1px solid rgb(229 72 77 / .55);
+  border-radius: 4px;
+  font: 500 11px/1.6 var(--mono);
+  letter-spacing: .04em;
+  vertical-align: 1px;
+  user-select: none;
+  cursor: pointer;
+}
+/* Сообщение не восстановлено целиком */
+.tgm-msg.is-broken {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  background: rgb(229 72 77 / .07);
+  border: 1px solid rgb(229 72 77 / .35);
+  cursor: pointer;
+}
+.tgm-msg.is-broken .tgm-time { align-self: flex-end; }
+.tgm-lost { color: var(--danger); font: 400 11px var(--mono); }
+
+/* Зашифрованный ключ */
+.tgm-msg.is-key { flex-direction: column; align-items: flex-start; gap: 6px; border: 1px solid rgb(124 224 195 / .45); }
+.tgm-cipher { margin: 0; color: var(--accent); font: 500 13px var(--mono); letter-spacing: .04em; white-space: nowrap; }
+.tgm-msg.is-key .tgm-time { align-self: flex-end; }
+.tgm-send { height: 26px; padding: 0 9px; font-size: 11.5px; }
+
+.tgm-input { padding: 10px 14px; background: #1A1B1E; border-top: 1px solid #2A2D31; }
+.tgm-input .input { height: 34px; font-size: 12.5px; }
+.tgm-input .input:disabled { opacity: .55; }
+
+/* Восстановление: сообщения проявляются */
+.tgm.is-restoring .tgm-msg, .tgm.is-restoring .tgm-day { animation: tgm-in calc(.35s * var(--time)) ease-out; }
+@keyframes tgm-in { from { opacity: 0; } }

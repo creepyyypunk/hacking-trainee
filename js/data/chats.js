@@ -1,0 +1,51 @@
+// Переписки секретного аккаунта сеснея в Телеграме на его столе (глава 3). Как подменить своими — «Глава 3» в CLAUDE.md.
+//
+// Чат — js/data/chats/<файл>.json: { id, title, avatarLetter, messages: [{ id, from: 'me'|'them', date, text, broken? }] }
+//   date   — «2024-11-02T23:31:00», как в экспорте Telegram Desktop
+//   text   — [[BROKEN]] внутри — удалённый кусок: красная глитч-плашка «▓▓ ДАННЫЕ УДАЛЕНЫ ▓▓»
+//   broken — true: всё сообщение не восстановлено, вместо пузыря — смаз
+// injected.json — сообщения, которые игра ВСТАВЛЯЕТ поверх экспорта (экспорт не правим):
+//   { messages: [{ chat: <id чата>, after: <индекс сообщения в его messages, с 0>, message: { … } }] }
+//   у вставки нет date — берётся дата сообщения перед ней; key: true — зашифрованный ключ (caption — подпись под ним)
+
+// Чаты в списке Телеграма — в этом порядке. Свой файл — сюда (имя без .json)
+const CHAT_FILES = ['chat-1', 'chat-2', 'chat-3', 'chat-4'];
+
+const load = async (name) => {
+  const response = await fetch(new URL(`./chats/${name}.json`, import.meta.url));
+  if (!response.ok) throw new Error(`${name}.json: ${response.status}`);
+  return response.json();
+};
+
+// Битый файл не должен ронять игру: чат останется пустым, ошибка — в консоли
+const loadChat = (name) => load(name).catch((error) => {
+  console.error('Чат не загрузился:', error);
+  return { id: name, title: name, avatarLetter: '?', messages: [] };
+});
+
+const [chats, injected] = await Promise.all([
+  Promise.all(CHAT_FILES.map(loadChat)),
+  load('injected').catch((error) => {
+    console.error('injected.json не загрузился:', error);
+    return { messages: [] };
+  }),
+]);
+
+for (const { chat: id, after, message } of injected.messages ?? []) {
+  const chat = chats.find((item) => item.id === id);
+  if (!chat) {
+    console.error(`injected.json: нет чата «${id}»`);
+    continue;
+  }
+  const at = Math.max(0, Math.min(after + 1, chat.messages.length));
+  const before = chat.messages[at - 1];
+  chat.messages.splice(at, 0, { date: before?.date ?? '', ...message, injected: true });
+}
+
+export const CHATS = chats;
+export const getChat = (id) => CHATS.find((chat) => chat.id === id) ?? null;
+
+// Сообщение с ключом и его чат
+const keyChat = CHATS.find((chat) => chat.messages.some((message) => message.key));
+export const KEY_CHAT = keyChat?.id ?? null;
+export const KEY_MESSAGE = keyChat?.messages.find((message) => message.key) ?? null;

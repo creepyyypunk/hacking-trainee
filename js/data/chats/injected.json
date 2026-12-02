@@ -1,0 +1,15 @@
+{
+  "messages": [
+    {
+      "chat": "chat-2",
+      "after": 12,
+      "message": {
+        "id": "key",
+        "from": "me",
+        "key": true,
+        "text": "⟦ 9F·A3·KQ·7Z·M4·R8·XE·LX ⟧",
+        "caption": "не забудь, это от папки"
+      }
+    }
+  ]
+}

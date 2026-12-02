@@ -135,3 +135,11 @@ body.is-dragging-file .dc-drop { border-color: rgb(124 224 195 / .6); }
 .dc-key-row { display: flex; gap: 10px; }
 .dc-key-row .input { flex: 1; max-width: 300px; height: 40px; letter-spacing: .06em; }
 .dc-key-row .btn { height: 40px; }
+
+/* ---------- Глава 3: восстановление кэша и «Расшифровать» ---------- */
+.dc-restore { margin-top: 20px; }
+.dc-restore-question { color: var(--text); font: 400 13px var(--mono); }
+.dc-restore-question.is-done { color: var(--accent); }
+.dc-restore-btn, .dc-decode { height: 40px; margin-top: 12px; padding-inline: 22px; }
+.dc-restore .run-bar { margin-top: 14px; }
+.dc-restore .dc-log { margin-top: 8px; }

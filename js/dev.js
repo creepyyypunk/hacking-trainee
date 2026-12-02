@@ -9,6 +9,7 @@ import { getCurrent, goTo, skip } from './engine.js';
 import { getStatus as getBuilderStatus } from './modules/builder.js';
 import { getStatus as getDecryptStatus } from './modules/decrypt.js';
 import { getLayer, getProgress, getStation } from './modules/map.js';
+import { getStatus as getPhoneStatus } from './modules/phone.js';
 import { getStatus as getRemoteStatus } from './modules/remote/desk.js';
 import { getStatus as getScoutStatus } from './modules/scout.js';
 import {
@@ -93,6 +94,7 @@ function build() {
         <dt>слой карты</dt><dd data-part="layer"></dd>
         <dt>карта</dt><dd data-part="progress"></dd>
         <dt>станция</dt><dd data-part="station"></dd>
+        <dt>телефон</dt><dd data-part="phone"></dd>
         <dt>разведчик</dt><dd data-part="scout"></dd>
         <dt>конструктор</dt><dd data-part="builder"></dd>
         <dt>стол</dt><dd data-part="remote"></dd>
@@ -244,6 +246,7 @@ function refresh() {
   setText(parts.layer, document.querySelector('.map') ? `${layer} · ${mapTexts.layers[layer]}` : `${layer} (окно закрыто)`);
   setText(parts.progress, getProgress());
   setText(parts.station, getStation());
+  setText(parts.phone, getPhoneStatus());
   setText(parts.scout, getScoutStatus());
   setText(parts.builder, getBuilderStatus());
   setText(parts.remote, getRemoteStatus());
