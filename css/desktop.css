@@ -83,6 +83,8 @@
 .tab-danger { padding-inline: 10px; border-color: var(--warn); transition: color calc(.15s * var(--time)), border-color calc(.4s * var(--time)); }
 .tab-danger.is-locked { border-color: var(--danger); }
 .tab-danger.is-locked .tab-lock { display: block; }
+/* Пароль Гераньки введён — обводки больше нет (modules/geranka.js) */
+.tab-danger.is-free { border-color: transparent; }
 
 /* ---------- Рабочая область ---------- */
 .workspace {

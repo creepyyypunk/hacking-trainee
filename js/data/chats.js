@@ -1,19 +1,19 @@
 // Переписки секретного аккаунта сеснея в Телеграме на его столе (глава 3). Как подменить своими — «Глава 3» в CLAUDE.md.
 // Файлы чатов генерирует tools/import-chats.mjs из _raw/simple/ (руками их не правим — перезапусти скрипт).
 //
-// Чат — js/data/chats/<ник>.json: { id, title, avatarLetter, messages: [{ id, from: 'me'|'them', date, text, media?, broken? }] }
+// Чат — js/data/chats/<id>.json: { id, title, avatarLetter, messages: [{ id, from: 'me'|'them', date, text, media?, broken? }] }
 //   date   — «2026-11-09T15:53:00»
 //   text   — [[BROKEN]] внутри — удалённый кусок: красная глитч-плашка «▓▓ ДАННЫЕ УДАЛЕНЫ ▓▓»
 //   media  — { type: photo|video|voice|videonote|sticker, duration?, src? }: без src — заглушка «не восстановлено из кэша»,
-//            src — настоящий файл (assets/chats/<ник>/…)
+//            src — настоящий файл (assets/chats/<id>/…)
 //   broken — true: всё сообщение не восстановлено, вместо пузыря — смаз (text у такого нет)
 // injected.json — сообщения, которые игра ВСТАВЛЯЕТ поверх экспорта (экспорт не правим):
 //   { messages: [{ chat: <id чата>, after: <индекс сообщения в его messages, с 0> | 'end', message: { … } }] }
 //   у вставки нет date — берётся дата сообщения перед ней; key: true — зашифрованный ключ
 //   (note — подпись над шифром, caption — под ним)
 
-// Чаты в списке Телеграма — в этом порядке (имя файла без .json). Тот же порядок — CHATS в tools/import-chats.mjs
-const CHAT_FILES = ['шкет', 'вика главный советник', 'вумен максоса', 'пудель'];
+// Чаты в списке Телеграма — в этом порядке (имя файла без .json, латиницей; подпись чата — title внутри файла).
+const CHAT_FILES = ['shket', 'vika', 'mari', 'pudel'];
 
 const load = async (name) => {
   const response = await fetch(new URL(`./chats/${encodeURIComponent(name)}.json`, import.meta.url));

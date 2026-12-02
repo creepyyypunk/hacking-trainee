@@ -1,5 +1,5 @@
 // Звуки: тихие и мягкие, синтез через Web Audio API.
-// Любой звук можно заменить файлом assets/sounds/<имя>.mp3 (key, dot, confirm, error, notify):
+// Любой звук можно заменить файлом assets/sounds/<имя>.mp3 (key, dot, confirm, error, notify, tick, tickHigh, launch, boom):
 // если файл есть — играет он, если нет — синтез из SYNTH.
 
 const STORAGE_KEY = 'hacking-trainee:sound';
@@ -37,7 +37,50 @@ const SYNTH = {
     tone(audio, out, t, { freq: 880, length: 0.28, volume: 0.16, attack: 0.01 });
     tone(audio, out, t + 0.08, { freq: 659.25, length: 0.45, volume: 0.16, attack: 0.01 });
   },
+
+  // Геранька: сухой щелчок отсчёта
+  tick(audio, out, t) {
+    tone(audio, out, t, { freq: 1250, freqTo: 900, type: 'triangle', length: 0.06, volume: 0.2, attack: 0.002 });
+    noise(audio, out, t, { length: 0.02, volume: 0.15, cutoff: 2400 });
+  },
+
+  // Последние секунды отсчёта: тот же щелчок, выше и чуть громче
+  tickHigh(audio, out, t) {
+    tone(audio, out, t, { freq: 1760, freqTo: 1320, type: 'triangle', length: 0.09, volume: 0.26, attack: 0.002 });
+    noise(audio, out, t, { length: 0.025, volume: 0.18, cutoff: 3200 });
+  },
+
+  // Пуск: мягкий нарастающий шум
+  launch(audio, out, t) {
+    sweep(audio, out, t, { length: 1.3, volume: 0.32, from: 260, to: 1900 });
+    tone(audio, out, t, { freq: 140, freqTo: 220, length: 1.1, volume: 0.18, attack: 0.3 });
+  },
+
+  // Попадание: глухой гул. Основа низкая, обертоны — чтобы его сыграли и динамики ноутбука
+  boom(audio, out, t) {
+    tone(audio, out, t, { freq: 150, freqTo: 55, length: 1.3, volume: 0.55, attack: 0.012 });
+    tone(audio, out, t, { freq: 310, freqTo: 120, type: 'triangle', length: 0.7, volume: 0.22, attack: 0.008 });
+    noise(audio, out, t, { length: 1, volume: 0.5, cutoff: 280 });
+  },
 };
+
+// Шум через полосовой фильтр, частота ползёт вверх: «вжух»
+function sweep(audio, out, t, { length, volume, from, to }) {
+  const buffer = audio.createBuffer(1, Math.ceil(audio.sampleRate * length), audio.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+  const source = audio.createBufferSource();
+  source.buffer = buffer;
+  const filter = audio.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.Q.value = 1.2;
+  filter.frequency.setValueAtTime(from, t);
+  filter.frequency.exponentialRampToValueAtTime(to, t + length);
+
+  source.connect(filter).connect(envelope(audio, out, t, { length, volume, attack: length * 0.55 }));
+  source.start(t);
+}
 
 function tone(audio, out, t, { freq, freqTo = freq, type = 'sine', length, volume, attack = 0.005 }) {
   const osc = audio.createOscillator();

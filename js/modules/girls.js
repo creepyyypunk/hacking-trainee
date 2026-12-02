@@ -25,6 +25,7 @@ const defaults = () => ({
   exported: false, // export.json лежит в «Загрузках»
   dox: 'off',      // Докс: off (неактивен) | ready | loaded (export.json загружен) | running | done
   section: null,   // открытый раздел вкладки «Телеграм»: snos | dox
+  struck: [],      // по чьим вторым аккаунтам прилетела геранька (часть 3): их чаты — «Удалённый аккаунт»
 });
 export const state = defaults();
 
@@ -62,7 +63,8 @@ export const getStatus = () => {
   const counts = RANKS.map((name) => [name, GIRLS.filter(({ id }) => statusOf(id) === name).length])
     .filter(([, count]) => count).map(([name, count]) => `${name} ${count}`).join(', ');
   const bot = state.bot ? ` · бот ${state.bot}` : '';
-  return `${counts || 'тихо'}${bot} · вторых ${state.alts}${state.exported ? ' · экспорт' : ''} · докс ${state.dox}`;
+  const struck = state.struck.length ? ` · удалено вторых ${state.struck.length}` : '';
+  return `${counts || 'тихо'}${bot} · вторых ${state.alts}${state.exported ? ' · экспорт' : ''} · докс ${state.dox}${struck}`;
 };
 
 export function reset() {
@@ -86,7 +88,7 @@ export function reset() {
 export function applyState({ girls }) {
   if (!Object.keys(girls).length) return;
   const before = JSON.stringify(state);
-  const { status = {}, ...rest } = structuredClone(girls);
+  const { status = {}, struck = [], ...rest } = structuredClone(girls);
   for (const [id, next] of Object.entries(status)) {
     if (arriving && !state.status[id]) continue; // ещё не написала — напишет по ходу сцены
     if (RANKS.indexOf(next) > rank(id)) state.status[id] = next;
@@ -95,6 +97,9 @@ export function applyState({ girls }) {
   if ('alts' in rest && !altsArriving) state.alts = Math.max(state.alts, rest.alts);
   if (rest.exported) state.exported = true;
   if ('dox' in rest && DOX.indexOf(rest.dox) > DOX.indexOf(state.dox)) state.dox = rest.dox;
+  for (const id of struck) {
+    if (!state.struck.includes(id)) state.struck.push(id);
+  }
   if ('section' in rest && rest.section !== lastSection) {
     lastSection = rest.section;
     state.section = rest.section;
@@ -194,13 +199,14 @@ function girlOf(girl) {
 function altOf(girl) {
   const chat = altChat(girl.id);
   const count = shown.get(chat) ?? girl.alt.messages.length;
+  const gone = state.struck.includes(girl.id);
   return {
     id: chat,
     kind: 'alt',
     girl: girl.id,
-    title: girl.alt.name,
-    letter: girl.alt.letter,
-    gone: false,
+    title: gone ? TEXT.gone : girl.alt.name,
+    letter: gone ? '' : girl.alt.letter,
+    gone,
     unread: unread.get(chat) ?? 0,
     messages: girl.alt.messages.slice(0, count).map((text, i) => message(chat, i, 'them', text)),
   };
@@ -364,6 +370,14 @@ export function setExported() {
 
 export function setDox(next) {
   state.dox = next;
+  changed();
+}
+
+// Геранька долетела: второй аккаунт — удалённый
+export function strikeAlt(id) {
+  if (state.struck.includes(id)) return;
+  state.struck.push(id);
+  unread.delete(altChat(id));
   changed();
 }
 

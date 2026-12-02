@@ -27,6 +27,7 @@ import {
   BRUTE_SAMPLE, CHIMERA_PARTS, CHIMERA_SAMPLE, TARGET,
 } from './data/builder.js';
 import { KEY_CHAT } from './data/chats.js';
+import { SPECIAL } from './data/geranka.js';
 import { BOT_NAME, GIRLS } from './data/girls.js';
 import { loadState } from './store.js';
 
@@ -99,6 +100,12 @@ const AT_EXPORT_BANNER = viaPill('.fx-banner [data-action="send"]', 'top');
 const AT_DOX_RUN = spot('#dox-run', 'right');
 const AT_DOX_RESULTS = spot('.dx-results', 'top');
 const AT_GERANKA = spot('#tab-geranka', 'bottom');
+// Глава 3, часть 3: Геранька
+const AT_GK_GATE = spot('.gk-gate-box', 'right');
+const AT_GK_IMPORT = spot('#gk-import', 'right');
+const AT_GK_LAUNCH = spot('.gk-fire', 'left');
+// Дешифратор открыт — у «Расшифровать», нет — под его вкладкой
+const AT_DECRYPT = spot('#tab-decrypt:not(.is-active), #decrypt-decode', 'bottom');
 // Телеграм сеснея: открыт — у списка чатов, нет — у значка на панели задач, стол свёрнут — у плашки
 const AT_TG_APP = viaPill('.tgm-list, #rd-app-telegram', 'left');
 
@@ -114,8 +121,9 @@ const AT_TG_APP = viaPill('.tgm-list, #rd-app-telegram', 'left');
 //   remote: { open, view, windows, folder, note, photo, scan, telegram, tg, history, chat },
 //                                                   стол сеснея и Телеграм на нём; смысл — modules/remote/core.js
 //   decrypt: { files, selected, analyzed, running, restoring, restored },  дешифратор; смысл — modules/decrypt.js
-//   girls: { status, bot, alts, exported, dox, section },  атака девочек и вкладка «Телеграм» (глава 3, часть 2);
-//                                                   смысл — modules/girls.js
+//   girls: { status, bot, alts, exported, dox, section, struck },  атака девочек и вкладка «Телеграм» (глава 3,
+//                                                   часть 2; struck — по кому прилетела геранька); смысл — modules/girls.js
+//   geranka: { unlocked, targets, cover, launch, hit },  вкладка «Геранька» (глава 3, часть 3); смысл — modules/geranka.js
 //   cards: [{ id, x, y }],                          откреплённые карточки; нет поля — не трогать
 //   hintsShown: 0,                                  показать заново «клик — дальше» (только при прыжке)
 // }
@@ -1543,10 +1551,7 @@ const chapter3 = chapter('Глава 3 · телеграм', [
     id: 'tg-history',
     mode: 'free',
     remote: true,
-    objective: [
-      'Читай чаты. Он где-то проболтался про папку.',
-      'Листай переписки, малышка. Ищем что-то про папку.',
-    ],
+    objective: 'Пошарь по чатам. Может, что-то найдём — пудель там подозрительно много пишет',
     setup: onTelegram({ remote: RESTORED, phone: GOT_SMS, decrypt: CACHE_DONE }),
     ...AT_TG_CHATS,
     lines: [{
@@ -1910,18 +1915,148 @@ const chapter3b = chapter('Глава 3 · часть 2 · снос и докс'
   },
 ], STAY);
 
-// TODO: глава 3, часть 3 — Геранька. Пока заглушка: шаг стоит, пока не напишут продолжение
-const chapter3c = chapter('Глава 3 · часть 3 · заглушка', [
+// ---------- Глава 3, часть 3: Геранька ----------
+
+// Докс пройден, Геранька открыта (Сэнди открыла). tab — открытая вкладка; geranka — пульт (поля — modules/geranka.js);
+// struck — по чьим вторым аккаунтам уже прилетело
+const onGeranka = ({ tab, geranka, struck = [] } = {}) => (state) => {
+  onAttack({ tab, remote: IN_DOWNLOADS, girls: { ...DOX_DONE, struck } })(state);
+  state.tabs.locked = [];
+  Object.assign(state.geranka, {
+    unlocked: false, targets: [], cover: false, launch: 'off', hit: [], ...geranka,
+  });
+};
+const ALL_GIRLS = GIRLS.map(({ id }) => id);
+const UNLOCKED = { unlocked: true };                               // пароль введён, пульт пустой
+const AIMED = { ...UNLOCKED, targets: ALL_GIRLS };                 // цели из докса в списке
+const STRUCK = { ...AIMED, launch: 'done', hit: ALL_GIRLS };       // всё поражено
+const AFTER_STRIKE = { geranka: STRUCK, struck: ALL_GIRLS };
+
+const chapter3c = chapter('Глава 3 · часть 3 · геранька', [
+  // 1. Геранька открыта — туда. Игрок мог открыть её (и даже войти) ещё на dox-done: тогда сразу дальше
   {
     id: 'geranka-open',
     mode: 'free',
-    objective: 'Геранька открыта. Дальше сесней ещё дописывает, тсс.', // TODO(автор)
-    setup: (state) => {
-      onAttack({ tab: 'telegram', remote: IN_DOWNLOADS, girls: DOX_DONE })(state);
-      state.tabs.locked = []; // Сэнди открыла Гераньку
-    },
+    objective: [
+      'Геранька открыта, малышка. Жми на вкладку.',
+      'Вкладка „Геранька“. Только тихо — сесней не должен узнать.',
+    ],
+    setup: onGeranka({ tab: 'telegram' }),
     ...AT_GERANKA,
-    waitFor: 'ch3:geranka', // TODO: часть 3
+    onEnter: play('geranka:sync'),
+    waitFor: 'tab:open:geranka',
+    shortcuts: {
+      'geranka:gate': 'geranka-lock',
+      'geranka:unlocked': 'geranka-targets',
+      'geranka:import': 'geranka-arm',
+      'geranka:launch': 'geranka-launch',
+    },
+  },
+  // 2. Пароль
+  {
+    id: 'geranka-lock',
+    mode: 'free',
+    objective: [
+      'Пароль, малышка. Подсказка — под полем.',
+      'Вводи пароль. Ты его знаешь. Ну, или догадаешься.',
+      'Думай как сесней. Хотя нет, лучше не надо — просто вспомни, что ему дорого.',
+    ],
+    setup: onGeranka({ tab: 'geranka' }),
+    ...AT_GK_GATE,
+    lines: [{ emotion: 'sly', ...AT_GK_GATE, text: 'Пароль знаешь только ты. Ну... или догадаешься.' }],
+    waitFor: 'geranka:unlocked',
+  },
+  // 3. Пульт открыт: цели — из докса
+  {
+    id: 'geranka-targets',
+    mode: 'free',
+    objective: ['Жми „Импорт из докса“ — цели подтянутся сами.', 'Цели, малышка. „Импорт из докса“.'],
+    setup: onGeranka({ tab: 'geranka', geranka: UNLOCKED }),
+    ...AT_GK_IMPORT,
+    lines: [
+      {
+        emotion: 'shock',
+        text: ['Офигеть. Так вот что сесней прятал.', 'Ого. Вот это у сеснея игрушки.'],
+      },
+      {
+        emotion: 'sly',
+        ...AT_GK_IMPORT,
+        text: [
+          'Подтягивай цели из докса — жми „Импорт“.',
+          'Адреса у нас уже есть. Жми „Импорт из докса“.',
+        ],
+      },
+    ],
+    waitFor: 'geranka:import',
+  },
+  // 4. Цели на карте: крышку — и пуск
+  {
+    id: 'geranka-arm',
+    mode: 'free',
+    objective: [
+      'Откинь крышку и жми „Запустить гераньку“.',
+      'Крышку вверх, кнопку вниз. Всё просто, малышка.',
+    ],
+    setup: onGeranka({ tab: 'geranka', geranka: AIMED }),
+    ...AT_GK_LAUNCH,
+    lines: [{
+      emotion: 'sly',
+      ...AT_GK_LAUNCH,
+      text: [
+        'Вот они где, красавицы. Откидывай крышку — и жми.',
+        'Все на карте. Крышку вверх, малышка, и — пуск.',
+      ],
+    }],
+    waitFor: 'geranka:launch',
+  },
+  // 5. Пуск: отсчёт, полёт, попадания
+  {
+    id: 'geranka-launch',
+    mode: 'free',
+    objective: ['Летит, малышка. Смотри.', 'Не моргай — самое интересное.'],
+    setup: onGeranka({ tab: 'geranka', geranka: { ...AIMED, cover: true } }),
+    ...AT_GK_LAUNCH,
+    onEnter: play('geranka:play:launch'),
+    lines: [{ emotion: 'happy', text: ['Поехали!', 'Пуск! Держись, малышка.', 'Ну всё, крыски. Поехали.'] }],
+    waitFor: 'geranka:done',
+  },
+  // 6. Все поражены → к ключу (ch3:geranka-done)
+  {
+    id: 'geranka-done',
+    mode: 'free',
+    objective: ['Всё, отстрелялись. Возвращаемся к ключу.', 'Ключ, малышка. Дешифратор.'],
+    setup: onGeranka({ tab: 'geranka', ...AFTER_STRIKE }),
+    ...AT_DECRYPT,
+    lines: [
+      { emotion: 'happy', ...AT_DECRYPT, text: 'Вот теперь точно никто не напишет. Возвращаемся к ключу.' },
+      { action: play('ch3:geranka-done') },
+    ],
+  },
+  // 7. «Расшифровать» снова работает
+  {
+    id: 'key-again',
+    mode: 'free',
+    objective: [
+      'Дешифратор, „Расшифровать“. Добьём ключ.',
+      'Жми „Расшифровать“, малышка. Теперь никто не помешает.',
+    ],
+    setup: onGeranka({ tab: 'decrypt', ...AFTER_STRIKE }),
+    ...AT_DECRYPT,
+    waitFor: 'decrypt:decode:key',
+  },
+  // 8. Часть 4 — мини-игра. TODO(часть 4): пока заглушка, Сэнди тянет время
+  {
+    id: 'key-game',
+    mode: 'free',
+    objective: 'Шифр хитрый. Дай подумать, малышка.', // TODO(часть 4)
+    setup: onGeranka({ tab: 'decrypt', ...AFTER_STRIKE }),
+    ...AT_DECODE,
+    lines: [{
+      emotion: 'sly',
+      ...AT_DECODE,
+      text: ['Так-так... С наскоку не выйдет. Дай мне минутку.', 'Ща-ща. Шифр хитрый, дай подумать.'],
+    }],
+    waitFor: 'ch3:key-game', // TODO(часть 4): мини-игра
   },
 ], STAY);
 
@@ -2012,6 +2147,9 @@ function girlReactions() {
     [`tg:open:alt:${id}`, alt.sandy],
   ]));
 }
+
+// «Особые» пароли Гераньки: у каждого своя реакция Сэнди (sandy у пароля в data/geranka.js)
+const gerankaSpecials = () => Object.fromEntries(SPECIAL.map(({ id, sandy }) => [`geranka:special:${id}`, sandy]));
 
 // Реакции на события в режиме comment. Значение — реплика или массив (берётся случайная).
 // step — реакция только на этом шаге; без step — всегда.
@@ -2908,8 +3046,8 @@ export const comments = {
       'Не откроется — кэш медиа не вытянул. Сорян.',
     ],
   },
-  // «Расшифровать» ключ: пока идёт атака девочек — не до этого; после докса — дальше геранька и мини-игра (часть 4).
-  // TODO(часть 4): после гераньки «Расшифровать» запускает мини-игру, пока Сэнди тянет время
+  // «Расшифровать» ключ: пока идёт атака девочек — не до этого; после докса — сначала геранька; после неё —
+  // шаг key-again ждёт как раз это, дальше мини-игра (часть 4, пока заглушка)
   'decrypt:decode:key': [
     {
       step: ATTACK,
@@ -2922,13 +3060,23 @@ export const comments = {
       ],
     },
     {
-      step: ['dox-done', 'geranka-open'],
+      step: ['dox-done', 'geranka-open', 'geranka-lock', 'geranka-targets', 'geranka-arm', 'geranka-launch'],
+      emotion: 'sly',
+      text: [
+        'Погоди, малышка. Ключ никуда не денется — сначала геранька.',
+        'Ключ потом. Сперва гераньку им на голову.',
+        'Не-не, сначала геранька. Ключ подождёт.',
+      ],
+    },
+    // TODO(часть 4): мини-игра. Пока Сэнди тянет время
+    {
+      step: 'key-game',
       emotion: 'sly',
       ...AT_DECODE,
       text: [
-        'Погоди, малышка. Ключ никуда не денется — сначала геранька.',
         'Ща-ща. Шифр хитрый, дай подумать.',
         'Не торопись. Тут с наскоку не выйдет.',
+        'Не жми, малышка, я и так думаю.',
       ],
     },
   ],
@@ -2955,6 +3103,105 @@ export const comments = {
       'Тут пока тихо. Пригодится — скажу.',
     ],
   },
+  // ---------- Глава 3, часть 3: Геранька ----------
+
+  // Пароль: пусто / «особый» / любой другой неверный
+  'geranka:empty': {
+    emotion: 'normal',
+    text: ['Ты хоть что-нибудь введи, малышка.', 'Пустым паролем только сеснея смешить.', 'Пусто. Так не откроется.'],
+  },
+  ...gerankaSpecials(),
+  'geranka:wrong': {
+    emotion: 'sly',
+    text: [
+      'Не-а. Думай, малышка, думай.',
+      'Мимо. Что сеснею дороже всего, а?',
+      'Не то. Подсказку под полем видела?',
+      'Холодно. Он же параноик, но не настолько.',
+      'Опять не то. Ты знаешь ответ, я уверена.',
+    ],
+  },
+  // Цели
+  'geranka:import': {
+    step: 'geranka-arm',
+    emotion: 'happy',
+    text: ['Вернула. Правильно.', 'Вот, все на месте.', 'Так-то лучше.'],
+  },
+  'geranka:import:none': {
+    emotion: 'normal',
+    text: ['Все уже в списке, малышка.', 'Из докса больше некого. Все тут.', 'Уже всех подтянула, хватит.'],
+  },
+  'geranka:add': {
+    emotion: 'sly',
+    text: ['„{name}“? Ну ты разошлась.', 'Ещё цель? Ладно, без вопросов.', 'Добавила. Не жалко — геранек много.'],
+  },
+  'geranka:add:wrong': {
+    emotion: 'normal',
+    text: [
+      'Широта — от −90 до 90, долгота — от −180 до 180. Географию прогуливала?',
+      'Это не координаты, малышка. Числа, через точку.',
+      'Такой точки на Земле нет. Я проверила.',
+    ],
+  },
+  'geranka:remove:girl': {
+    emotion: 'shock',
+    text: [
+      'Пожалела? Ну-ну. Без неё пуск не дам.',
+      'Эй, {name} тоже писала сеснею! Верни.',
+      'Убрала? Она же снова напишет, малышка.',
+    ],
+  },
+  'geranka:remove:manual': {
+    emotion: 'normal',
+    text: ['Убрала. Ну и ладно.', 'Минус точка.', 'Передумала — бывает.'],
+  },
+  // Крышка: пуск не готов / откинута
+  'geranka:notargets': {
+    emotion: 'normal',
+    ...AT_GK_IMPORT,
+    text: [
+      'Цели-то где? Импортируй из докса.',
+      'По кому лететь, малышка? Сначала цели — „Импорт из докса“.',
+      'Пустой список. Жми „Импорт из докса“.',
+    ],
+  },
+  'geranka:missing': {
+    emotion: 'angry',
+    ...AT_GK_IMPORT,
+    text: [
+      'Не всех взяла: {names}. Жми „Импорт из докса“.',
+      'Стоп, а {names}? Импортируй всех, малышка.',
+      '{names} ещё на свободе. „Импорт из докса“.',
+    ],
+  },
+  'geranka:cover': {
+    emotion: 'sly',
+    text: [
+      'Ух. Последний шанс передумать. Шучу — жми.',
+      'Крышка открыта. Сесней бы сейчас поседел.',
+      'Красная кнопка. Обожаю красные кнопки.',
+    ],
+  },
+  // Попадания
+  'geranka:hit:girl': {
+    emotion: 'happy',
+    text: ['Бдыщ!', 'Минус одна!', 'Прилетело, {name}.', 'Привет от сеснея!', 'Пиши теперь, ага.'],
+  },
+  'geranka:hit:manual': {
+    emotion: 'sly',
+    text: ['Бум. Кто бы там ни был.', 'Есть попадание.', 'И туда прилетело.'],
+  },
+  // Вернулась в Гераньку, когда всё уже поражено
+  'tab:open:geranka': {
+    step: ['key-again', 'key-game'],
+    emotion: 'happy',
+    text: [
+      'Тут уже чисто, малышка. Нам к ключу.',
+      'Любуешься? Красиво, да. Но ключ сам себя не вскроет.',
+      'Все поражены. Дешифратор ждёт.',
+    ],
+  },
+
   'tgtool:locked:snos': {
     emotion: 'sly',
     text: ['Сносить пока некого.', 'Снос? Кого, малышка? Пока все хорошие.', 'Рано. Пусть сначала кто-нибудь нарвётся.'],
@@ -3552,6 +3799,65 @@ export const tgToolTexts = {
       coords: 'координаты',
       provider: 'провайдер',
     },
+  },
+};
+
+// Глава 3, часть 3: вкладка «Геранька» (modules/geranka.js). Пароль и ответы — data/geranka.js
+export const gerankaTexts = {
+  info: 'оператор: sesnei · канал защищён',
+  gate: {
+    info: 'доступ ограничен',
+    title: 'ГЕРАНЬКА',
+    sub: 'закрытый раздел · только для оператора',
+    label: 'пароль оператора',
+    submit: 'Войти',
+    empty: 'введи пароль',
+    granted: 'доступ разрешён',
+    hint: 'подсказка: {hint}',
+  },
+  targets: 'Цели',
+  import: 'Импорт из докса',
+  empty: 'целей нет',
+  hit: 'поражена',
+  remove: 'Убрать {label}',
+  manual: {
+    title: 'Ручной ввод',
+    lat: 'широта',
+    lon: 'долгота',
+    add: 'Добавить',
+    name: 'цель #{n}',
+    city: 'вручную',
+    badLat: 'широта — число от −90 до 90',
+    badLon: 'долгота — число от −180 до 180',
+  },
+  map: { launch: 'точка пуска' },
+  launch: 'Запустить гераньку',
+  launchDone: 'Геранька отработала',
+  cover: 'откинуть крышку',
+  coverLabel: 'Защитная крышка: откинуть',
+  bar: {
+    empty: 'целей нет · импортируй из докса',
+    missing: 'в списке не все цели из докса',
+    ready: 'система готова · крышка закрыта',
+    armed: 'крышка откинута · готов к пуску',
+    countdown: 'обратный отсчёт',
+    flight: 'геранька в полёте',
+    done: 'все цели поражены',
+  },
+  count: { sub: 'до пуска', go: 'пуск' },
+  tele: {
+    rows: {
+      status: 'статус', altitude: 'высота', speed: 'скорость', eta: 'расч. время', target: 'цель',
+    },
+    idle: 'нет целей',
+    ready: 'ожидание',
+    countdown: 'отсчёт',
+    flight: 'в полёте',
+    done: 'цели поражены',
+    count: 'целей: {total}',
+    allHit: 'поражено {count}/{total}',
+    m: 'м',
+    kmh: 'км/ч',
   },
 };
 

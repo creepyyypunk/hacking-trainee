@@ -1,0 +1,371 @@
+/* Вкладка «Геранька» (глава 3, часть 3): окно пароля, пульт, карта целей, крышка пуска, отсчёт.
+   Код — js/modules/geranka.js и geranka-map.js. Строго и темно: красные и белые акценты, моно, тонкие линии */
+
+/* ---------- Окно раздела ---------- */
+.window.is-geranka { background: #0F1011; border-color: rgb(229 72 77 / .22); }
+.window.is-geranka .window-head { border-bottom-color: rgb(229 72 77 / .18); }
+.window.is-geranka .window-title { color: var(--danger); }
+.window.is-geranka .window-info { color: var(--muted); }
+.window.is-geranka .window-info.is-danger { color: var(--danger); }
+.window-body.is-geranka { padding: 0; overflow: hidden; }
+.gk-root { position: absolute; inset: 0; }
+
+/* Общие кусочки */
+.gk-label { display: block; margin-bottom: 6px; color: var(--dim); font: 400 10.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+.gk-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  background: #0B0C0D;
+  border: 1px solid #2A2C30;
+  border-radius: 8px;
+  outline: none;
+  color: var(--text);
+  font: 400 13px var(--mono);
+  transition: border-color calc(.15s * var(--time));
+}
+.gk-input::placeholder { color: #4E5257; }
+.gk-input:hover { border-color: #3A3D42; }
+.gk-input:focus { border-color: rgb(229 72 77 / .7); }
+.gk-btn {
+  height: 36px;
+  padding: 0 14px;
+  background: none;
+  border: 1px solid #34373C;
+  border-radius: 8px;
+  color: var(--text-2);
+  font: 500 11.5px var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color calc(.15s * var(--time)), color calc(.15s * var(--time)), background-color calc(.15s * var(--time));
+}
+.gk-btn:hover:not(:disabled) { border-color: var(--text-2); color: #fff; }
+.gk-btn:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
+.gk-btn:disabled { color: #4E5257; cursor: default; }
+.gk-btn-danger { border-color: rgb(229 72 77 / .55); color: var(--danger); }
+.gk-btn-danger:hover:not(:disabled) { background: rgb(229 72 77 / .1); border-color: var(--danger); color: #ff8a8d; }
+
+/* ---------- Пароль ---------- */
+.gk-gate {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(ellipse at 50% 40%, rgb(229 72 77 / .07), transparent 60%),
+    repeating-linear-gradient(0deg, rgb(255 255 255 / .012) 0 1px, transparent 1px 3px);
+}
+.gk-gate-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(380px, calc(100% - 48px));
+  padding: 30px 30px 24px;
+  background: #121315;
+  border: 1px solid rgb(229 72 77 / .3);
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .4), 0 20px 60px rgb(0 0 0 / .5), inset 0 1px 0 rgb(229 72 77 / .08);
+}
+.gk-lock { position: relative; width: 58px; height: 68px; margin-bottom: 16px; }
+.gk-shard { position: absolute; inset: 0; will-change: transform, opacity; }
+.gk-shard svg { width: 100%; height: 100%; fill: none; stroke: var(--danger); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.gk-gate-title { color: var(--danger); font: 700 15px var(--mono); letter-spacing: .32em; }
+.gk-gate-sub { margin: 6px 0 22px; color: var(--dim); font: 400 11px var(--mono); letter-spacing: .06em; text-align: center; }
+.gk-gate-box .gk-label { align-self: stretch; }
+.gk-pass-row { display: flex; gap: 8px; align-self: stretch; }
+.gk-pass-row .gk-input { flex: 1; letter-spacing: .2em; }
+.gk-answer { align-self: stretch; min-height: 20px; margin-top: 8px; color: var(--danger); font: 400 12px var(--mono); }
+.gk-answer[data-tone="special"] { color: #fff; }
+.gk-answer[data-tone="warn"] { color: var(--warn); }
+.gk-answer[data-tone="ok"] { color: var(--accent); }
+.gk-hint { align-self: stretch; margin-top: 2px; color: #55595E; font: 400 10.5px/1.5 var(--mono); }
+
+/* Взлом: красная вспышка и дрожь, осколки разлетаются (JS) */
+.gk-gate.is-breaking .gk-gate-box { animation: gk-break calc(.5s * var(--time)) steps(2) 2; }
+.gk-gate.is-breaking::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 42%, rgb(229 72 77 / .5), transparent 55%);
+  pointer-events: none;
+  animation: gk-flash calc(.6s * var(--time)) ease-out forwards;
+}
+@keyframes gk-break {
+  0% { transform: translate(0); filter: none; }
+  25% { transform: translate(-3px, 1px) skewX(-2deg); filter: drop-shadow(3px 0 rgb(229 72 77 / .8)) drop-shadow(-3px 0 rgb(124 224 195 / .5)); }
+  50% { transform: translate(4px, -1px); filter: none; }
+  75% { transform: translate(-2px, 0) skewX(1.5deg); filter: drop-shadow(-2px 0 rgb(229 72 77 / .8)); }
+  100% { transform: translate(0); filter: none; }
+}
+@keyframes gk-flash { from { opacity: 1; } to { opacity: 0; } }
+
+/* ---------- Пульт ---------- */
+.gk {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+/* Слева: цели */
+.gk-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px;
+  border-right: 1px solid #1F2124;
+}
+.gk-head { display: flex; justify-content: space-between; color: var(--muted); font: 500 11px var(--mono); letter-spacing: .16em; text-transform: uppercase; }
+.gk-total { color: var(--danger); }
+.gk-import { width: 100%; }
+.gk-list { display: grid; flex: 1; align-content: start; gap: 6px; min-height: 0; overflow-y: auto; }
+.gk-empty { padding: 14px 0; color: #4E5257; font: 400 11.5px var(--mono); text-align: center; }
+.gk-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 10px;
+  background: #131416;
+  border: 1px solid #222428;
+  border-radius: 8px;
+}
+.gk-row.is-new { animation: gk-row-in calc(.3s * var(--time)) ease-out backwards; }
+@keyframes gk-row-in { from { opacity: 0; transform: translateX(-6px); } }
+.gk-row-mark { flex: none; width: 7px; height: 7px; background: var(--danger); border-radius: 50%; box-shadow: 0 0 6px rgb(229 72 77 / .7); }
+.gk-row-main { display: grid; flex: 1; min-width: 0; gap: 1px; }
+.gk-row-name { overflow: hidden; color: var(--text); font: 500 12px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.gk-row-sub { overflow: hidden; color: var(--dim); font: 400 10.5px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.gk-row-remove {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: #55595E;
+  font-size: 10px;
+  cursor: pointer;
+}
+.gk-row-remove:hover { background: #1E2023; color: var(--text); }
+.gk-row-remove:focus-visible { outline: 2px solid var(--danger); }
+.gk-row-tag { flex: none; padding: 1px 6px; border: 1px solid rgb(229 72 77 / .5); border-radius: 5px; color: var(--danger); font: 400 10px/1.5 var(--mono); }
+.gk-row.is-hit { border-color: rgb(229 72 77 / .2); }
+.gk-row.is-hit .gk-row-name { color: var(--dim); text-decoration: line-through; text-decoration-color: var(--danger); }
+.gk-row.is-hit .gk-row-mark { background: none; border-radius: 0; box-shadow: none; position: relative; }
+.gk-row.is-hit .gk-row-mark::before,
+.gk-row.is-hit .gk-row-mark::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 3px;
+  width: 9px;
+  height: 1.5px;
+  background: var(--danger);
+  transform: rotate(45deg);
+}
+.gk-row.is-hit .gk-row-mark::after { transform: rotate(-45deg); }
+
+/* Ручной ввод */
+.gk-manual { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid #1F2124; }
+.gk-manual .gk-label { margin-bottom: 0; }
+.gk-manual-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.gk-error { min-height: 16px; color: var(--danger); font: 400 11px var(--mono); }
+.gk-manual.is-off { opacity: .35; }
+
+/* Справа: карта */
+.gk-map-wrap {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 50%, #131416, #0C0D0E 80%);
+}
+.gk-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gk-marks { position: absolute; inset: 0; pointer-events: none; }
+.gk-map-wrap.is-jolt .gk-canvas,
+.gk-map-wrap.is-jolt .gk-marks { animation: gk-jolt calc(.26s * var(--time)) steps(3); }
+@keyframes gk-jolt {
+  0% { transform: translate(-4px, 1px) skewX(-1.5deg); filter: drop-shadow(3px 0 rgb(229 72 77 / .7)) drop-shadow(-3px 0 rgb(124 224 195 / .45)); }
+  50% { transform: translate(3px, -2px); filter: drop-shadow(-2px 0 rgb(229 72 77 / .6)); }
+  100% { transform: translate(0); filter: none; }
+}
+
+/* Цель: мигающая красная точка и подпись */
+.gk-mark { position: absolute; width: 0; height: 0; }
+.gk-mark-dot {
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  background: var(--danger);
+  border-radius: 50%;
+  box-shadow: 0 0 10px rgb(229 72 77 / .9);
+  animation: gk-blink calc(1s * var(--time)) steps(1) infinite;
+}
+.gk-mark-ping {
+  position: absolute;
+  left: -10px;
+  top: -10px;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--danger);
+  border-radius: 50%;
+  animation: gk-ping calc(1.6s * var(--time)) ease-out infinite;
+}
+.gk-mark-label {
+  position: absolute;
+  left: 10px;
+  top: -18px;
+  padding: 1px 5px;
+  background: rgb(15 16 17 / .8);
+  border-left: 1px solid var(--danger);
+  color: #fff;
+  font: 500 10.5px var(--mono);
+  white-space: nowrap;
+}
+@keyframes gk-blink { 50% { opacity: .25; } }
+@keyframes gk-ping { from { opacity: .9; transform: scale(.5); } to { opacity: 0; transform: scale(2.2); } }
+/* Поражена: крестик вместо точки, подпись перечёркнута */
+.gk-mark.is-hit .gk-mark-ping { display: none; }
+.gk-mark.is-hit .gk-mark-dot { background: none; box-shadow: none; animation: none; }
+.gk-mark.is-hit .gk-mark-dot::before,
+.gk-mark.is-hit .gk-mark-dot::after {
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: 3px;
+  width: 14px;
+  height: 2px;
+  background: var(--danger);
+  transform: rotate(45deg);
+}
+.gk-mark.is-hit .gk-mark-dot::after { transform: rotate(-45deg); }
+.gk-mark.is-hit .gk-mark-label { color: var(--dim); text-decoration: line-through; text-decoration-color: var(--danger); border-left-color: #3A3D42; }
+
+/* Телеметрия */
+.gk-telemetry {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 3px 14px;
+  margin: 0;
+  padding: 10px 12px;
+  background: rgb(12 13 14 / .82);
+  border: 1px solid #222428;
+  border-radius: 8px;
+  font: 400 10.5px/1.4 var(--mono);
+  pointer-events: none;
+}
+.gk-telemetry dt { color: #55595E; letter-spacing: .1em; text-transform: uppercase; }
+.gk-telemetry dd { margin: 0; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.gk-telemetry dd[data-key="status"] { color: #fff; }
+.gk-telemetry[data-state="countdown"] dd[data-key="status"],
+.gk-telemetry[data-state="flight"] dd[data-key="status"] { color: var(--danger); }
+
+/* ---------- Низ: статус и кнопка под крышкой ---------- */
+.gk-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 14px 20px;
+  border-top: 1px solid #1F2124;
+  background: #0D0E0F;
+}
+.gk-bar-status { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--muted); font: 400 11.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.gk-bar-dot { flex: none; width: 7px; height: 7px; background: #4E5257; border-radius: 50%; }
+.gk-bar[data-state="ready"] .gk-bar-dot { background: #fff; }
+.gk-bar[data-state="live"] .gk-bar-dot { background: var(--danger); animation: gk-blink calc(.6s * var(--time)) steps(1) infinite; }
+.gk-bar[data-state="live"] .gk-bar-status { color: var(--danger); }
+.gk-bar[data-state="done"] .gk-bar-dot { background: var(--danger); }
+
+.gk-fire { position: relative; flex: none; width: 300px; height: 58px; perspective: 600px; }
+.gk-launch {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(#4A2224, #2E1517);
+  border: 1px solid rgb(229 72 77 / .35);
+  border-radius: 10px;
+  color: rgb(255 255 255 / .35);
+  font: 700 14px var(--mono);
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  cursor: default;
+  transition: background calc(.2s * var(--time)), color calc(.2s * var(--time)), box-shadow calc(.2s * var(--time));
+}
+.gk-fire.is-ready .gk-launch { background: linear-gradient(#E5484D, #B5292E); border-color: #FF8A8D; color: #fff; box-shadow: 0 0 24px rgb(229 72 77 / .25); }
+.gk-fire.is-open .gk-launch:not(:disabled) { cursor: pointer; animation: gk-armed calc(1.2s * var(--time)) ease-in-out infinite; }
+.gk-fire.is-open .gk-launch:not(:disabled):hover { background: linear-gradient(#F05A5F, #C4343A); }
+.gk-launch:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.gk-fire.is-done .gk-launch { background: #1A1B1D; border-color: rgb(229 72 77 / .3); color: var(--danger); }
+@keyframes gk-armed { 50% { box-shadow: 0 0 36px rgb(229 72 77 / .55); } }
+
+/* Крышка: прозрачная, в полоску, на петле сверху */
+.gk-cover {
+  position: absolute;
+  inset: -5px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background:
+    repeating-linear-gradient(135deg, rgb(229 72 77 / .22) 0 10px, rgb(10 10 11 / .2) 10px 20px),
+    rgb(24 14 15 / .88);
+  border: 1px solid rgb(229 72 77 / .55);
+  border-top-width: 3px;
+  border-radius: 10px 10px 12px 12px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .12), 0 6px 18px rgb(0 0 0 / .4);
+  color: #fff;
+  font: 500 11px var(--mono);
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transform-origin: 50% 0;
+  backdrop-filter: blur(1px);
+  transition: transform calc(.42s * var(--time)) cubic-bezier(.3, 1.4, .5, 1), opacity calc(.42s * var(--time));
+}
+.gk-cover-text { padding: 3px 8px; background: rgb(12 13 14 / .85); border-radius: 5px; }
+.gk-cover:hover { border-color: #FF8A8D; }
+.gk-cover:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.gk-cover[aria-disabled="true"] { border-color: #3A3D42; color: var(--dim); }
+.gk-cover[aria-disabled="true"] { background: repeating-linear-gradient(135deg, rgb(255 255 255 / .05) 0 10px, rgb(10 10 11 / .2) 10px 20px), rgb(20 20 22 / .9); }
+.gk-fire.is-open .gk-cover { opacity: .55; transform: rotateX(-118deg); pointer-events: none; }
+.gk-fire.is-done .gk-cover { display: none; }
+
+/* ---------- Отсчёт ---------- */
+.gk-countdown {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgb(10 10 11 / .55);
+  pointer-events: none;
+}
+.gk-countdown[hidden] { display: none; }
+.gk-count-num { color: #fff; font: 700 168px/1 var(--mono); font-variant-numeric: tabular-nums; text-shadow: 0 0 40px rgb(255 255 255 / .15); }
+.gk-countdown.is-hot .gk-count-num { color: var(--danger); text-shadow: 0 0 48px rgb(229 72 77 / .6); }
+.gk-count-sub { min-height: 18px; color: var(--muted); font: 500 13px var(--mono); letter-spacing: .3em; text-transform: uppercase; }
+.gk-countdown.is-hot .gk-count-sub { color: var(--danger); }
+
+/* Красная пульсация всего экрана на последних секундах */
+.gk-alarm {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  box-shadow: inset 0 0 180px 50px rgb(229 72 77 / .55);
+  animation: gk-alarm calc(1s * var(--time)) ease-in-out infinite;
+}
+@keyframes gk-alarm { 0%, 100% { opacity: .1; } 50% { opacity: 1; } }

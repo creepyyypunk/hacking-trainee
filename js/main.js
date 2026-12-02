@@ -6,6 +6,7 @@ import { startStory } from './engine.js';
 import { initIntro } from './intro.js';
 import { initBuilder } from './modules/builder.js';
 import { initDecrypt } from './modules/decrypt.js';
+import { initGeranka } from './modules/geranka.js';
 import { initMap } from './modules/map.js';
 import { initPhone } from './modules/phone.js';
 import { initRemote } from './modules/remote/desk.js';
@@ -29,6 +30,7 @@ async function start() {
   initBuilder();
   initDecrypt();
   initTelegramTool(); // до initCards: карточки докса восстанавливаются вместе с остальными
+  initGeranka();
   initRemote();
   initCards();
   initSandy();

@@ -1,4 +1,4 @@
-// Перенос настоящих переписок в игру: _raw/simple/*.json → js/data/chats/<ник>.json (+ медиа в assets/chats/<ник>/).
+// Перенос настоящих переписок в игру: _raw/simple/*.json → js/data/chats/<id>.json (+ медиа в assets/chats/<id>/).
 // Запуск из корня проекта: node tools/import-chats.mjs   (повторный запуск после правок в исходниках — безопасен)
 //
 // Разметка в исходниках:
@@ -6,7 +6,7 @@
 //                           (в игре — плашка «ДАННЫЕ УДАЛЕНЫ»). Непарная ]] или [[ — секрет до начала / до конца текста.
 //   "hide": true          — сообщение битое целиком: в игру уходит только { broken: true, from, date }
 //   media без "keep":true — заглушка нужного типа («не восстановлено из кэша»)
-//   media с "keep": true  — файл из _raw/<ник>/<src> копируется в assets/chats/<ник>/ (фото и видео — через ffmpeg)
+//   media с "keep": true  — файл из _raw/<имя исходника>/<src> копируется в assets/chats/<id>/ (фото и видео — через ffmpeg)
 // Id сообщений из Телеграма не переносятся: в игре они перенумерованы с 1.
 // В конце — проверка: валидность JSON, ни одной [[…]] кроме [[BROKEN]], тексты секретов не утекли.
 
@@ -22,12 +22,15 @@ const OUT = path.join(ROOT, 'js', 'data', 'chats');
 const ASSETS = path.join(ROOT, 'assets', 'chats');
 const CHATS_JS = path.join(ROOT, 'js', 'data', 'chats.js');
 
-// Порядок — как в списке чатов в игре, сверху вниз. id — внутренний (на него ссылается injected.json)
+// Порядок — как в списке чатов в игре, сверху вниз.
+// source — исходник в _raw/simple/ (его медиа — в _raw/<имя исходника без .json>/);
+// id — латиницей: имя файла js/data/chats/<id>.json, папка assets/chats/<id>/, на него ссылается injected.json;
+// nick — как чат подписан в игре (title)
 const CHATS = [
-  { source: 'шкет.json', nick: 'шкет', id: 'shket' },
-  { source: 'вика главный советник.json', nick: 'вика главный советник', id: 'vika' },
-  { source: 'вумен максоса.json', nick: 'вумен максоса', id: 'woman' },
-  { source: 'пудель.json', nick: 'пудель', id: 'pudel' },
+  { source: 'шкет.json', id: 'shket', nick: 'шкет' },
+  { source: 'вика главный советник.json', id: 'vika', nick: 'вика главный советник' },
+  { source: 'вумен максоса.json', id: 'mari', nick: 'мари мажорка' },
+  { source: 'пудель.json', id: 'pudel', nick: 'пудель' },
 ];
 
 const BROKEN = '[[BROKEN]]';
@@ -178,18 +181,19 @@ function runFfmpeg(args, label) {
 
 const FIT = (max) => `scale=w='min(${max},iw)':h='min(${max},ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2`;
 
-// Копирует или пережимает медиа. Возвращает имя файла в assets/chats/<ник>/ или null (тогда — заглушка)
+// Копирует или пережимает медиа. Возвращает имя файла в assets/chats/<id>/ или null (тогда — заглушка)
 function keepMedia(chat, media, n, label) {
   if (!media.src) {
     missingMedia.push(`${label}: ${media.type} — в исходнике нет src`);
     return null;
   }
-  const src = path.join(RAW, chat.nick, media.src);
+  const rawDir = path.basename(chat.source, '.json');
+  const src = path.join(RAW, rawDir, media.src);
   if (!fs.existsSync(src)) {
-    missingMedia.push(`${label}: ${media.type} — нет файла _raw/${chat.nick}/${media.src}`);
+    missingMedia.push(`${label}: ${media.type} — нет файла _raw/${rawDir}/${media.src}`);
     return null;
   }
-  const dir = path.join(ASSETS, chat.nick);
+  const dir = path.join(ASSETS, chat.id);
   fs.mkdirSync(dir, { recursive: true });
   const ext = path.extname(src).toLowerCase();
   const base = `${pad(n)}-${media.type}`;
@@ -233,9 +237,9 @@ const stats = [];
 
 for (const chat of sources) {
   const files = new Set();
-  produced.set(chat.nick, files);
+  produced.set(chat.id, files);
   const stat = {
-    чат: chat.nick, всего: 0, me: 0, them: 0, битых: 0, сСекретом: 0, секретов: 0, медиаЗаглушек: 0, медиаНастоящих: 0,
+    чат: chat.nick, файл: chat.id, всего: 0, me: 0, them: 0, битых: 0, сСекретом: 0, секретов: 0, медиаЗаглушек: 0, медиаНастоящих: 0,
   };
   const messages = [];
   chat.messages.forEach((raw, index) => {
@@ -286,7 +290,7 @@ for (const chat of sources) {
         const name = keepMedia(chat, { ...raw.media, type }, n, label);
         if (name) {
           files.add(name);
-          media.src = `assets/chats/${chat.nick}/${name}`;
+          media.src = `assets/chats/${chat.id}/${name}`;
         }
       }
       if (media.src) stat.медиаНастоящих++;
@@ -320,7 +324,7 @@ function format(chat) {
 fs.mkdirSync(OUT, { recursive: true });
 const written = new Set(KEEP_OUT);
 for (const chat of sources) {
-  const name = `${chat.nick}.json`;
+  const name = `${chat.id}.json`;
   fs.writeFileSync(path.join(OUT, name), format(chat.out), 'utf8');
   written.add(name);
 }
@@ -366,7 +370,7 @@ check.push(`JSON валиден: ${parsed.size} из ${outFiles.length} файл
 const LETTER = /[\p{L}\p{N}]/u;
 const leaks = new Map(); // «где секрет» → [«где нашёлся»]
 for (const chat of sources) {
-  const messages = parsed.get(`${chat.nick}.json`)?.messages ?? [];
+  const messages = parsed.get(`${chat.id}.json`)?.messages ?? [];
   for (const message of messages) {
     const lower = (message.text ?? '').toLowerCase();
     if (!lower) continue;
@@ -394,14 +398,14 @@ for (const item of injected?.messages ?? []) {
 // Порядок в chats.js совпадает с CHATS
 const listed = fs.readFileSync(CHATS_JS, 'utf8').match(/CHAT_FILES\s*=\s*\[([^\]]*)\]/)?.[1]
   ?.match(/'([^']*)'|"([^"]*)"/g)?.map((s) => s.slice(1, -1)) ?? [];
-const expected = sources.map((chat) => chat.nick);
+const expected = sources.map((chat) => chat.id);
 if (JSON.stringify(listed) !== JSON.stringify(expected)) {
   errors.push(`js/data/chats.js: CHAT_FILES = ${JSON.stringify(listed)}, а должно быть ${JSON.stringify(expected)}`);
 }
 // Настоящие медиа на месте
 for (const chat of sources) {
   for (const m of chat.out.messages) {
-    if (m.media?.src && !fs.existsSync(path.join(ROOT, m.media.src))) errors.push(`${chat.nick}: нет файла ${m.media.src}`);
+    if (m.media?.src && !fs.existsSync(path.join(ROOT, m.media.src))) errors.push(`${chat.id}: нет файла ${m.media.src}`);
   }
 }
 

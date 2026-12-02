@@ -8,6 +8,7 @@ import { clampToScreen, makeDraggable } from './drag.js';
 import { getCurrent, goTo, skip } from './engine.js';
 import { getStatus as getBuilderStatus } from './modules/builder.js';
 import { getStatus as getDecryptStatus } from './modules/decrypt.js';
+import { getStatus as getGerankaStatus } from './modules/geranka.js';
 import { getStatus as getGirlsStatus } from './modules/girls.js';
 import { getLayer, getProgress, getStation } from './modules/map.js';
 import { getStatus as getPhoneStatus } from './modules/phone.js';
@@ -101,6 +102,7 @@ function build() {
         <dt>стол</dt><dd data-part="remote"></dd>
         <dt>дешифратор</dt><dd data-part="decrypt"></dd>
         <dt>девочки</dt><dd data-part="girls"></dd>
+        <dt>геранька</dt><dd data-part="geranka"></dd>
         <dt>Сэнди</dt><dd data-part="sandy"></dd>
         <dt>живёт</dt><dd data-part="stats" title="таймеры / циклы / анимации / подписки"></dd>
       </dl>
@@ -254,6 +256,7 @@ function refresh() {
   setText(parts.remote, getRemoteStatus());
   setText(parts.decrypt, getDecryptStatus());
   setText(parts.girls, getGirlsStatus());
+  setText(parts.geranka, getGerankaStatus());
   setText(parts.sandy, MODES[mode]);
   setText(parts.stats, `${timers} / ${loops} / ${animations} / ${countListeners()}`);
   setText(parts.sound, isSoundEnabled() ? 'звук: вкл' : 'звук: выкл');
