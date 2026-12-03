@@ -5,6 +5,7 @@
 import { emit, on } from '../bus.js';
 import { SECTIONS } from '../data/builder.js';
 import { freezeTabs, registerTab } from '../desktop.js';
+import { setZone } from '../sandy.js';
 import { saveState } from '../store.js';
 import { builderTexts } from '../story.js';
 import {
@@ -12,6 +13,8 @@ import {
 } from './builder-core.js';
 import { renderBrute, resetBrute } from './brute.js';
 import { playChimera, renderChimera, resetChimera } from './chimera.js';
+
+const BRUTE_ZONE = '.brute-side'; // блок перебора: лог, счётчики, прогресс
 
 export function initBuilder() {
   registerTab('builder', mountBuilder);
@@ -68,8 +71,10 @@ function mountBuilder({ body }) {
     mainEl.replaceChildren();
     mainEl.scrollTop = 0;
     view.run = null;
+    const brute = state.section === 'brute' && state.brute !== 'locked';
+    setZone(brute ? BRUTE_ZONE : null); // в «Брутфорсе» Сэнди говорит из-под блока перебора (sandy.js, зона)
     if (state.section === 'chimera' && state.chimera !== 'locked') view.run = renderChimera(mainEl);
-    else if (state.section === 'brute' && state.brute !== 'locked') view.run = renderBrute(mainEl);
+    else if (brute) view.run = renderBrute(mainEl);
     else addText(mainEl, 'p', 'window-stub', state.section ? builderTexts.stub : builderTexts.empty);
     refresh();
   }
@@ -88,7 +93,10 @@ function mountBuilder({ body }) {
 
   setView(view);
   render();
-  return () => setView(null);
+  return () => {
+    setView(null);
+    setZone(null);
+  };
 }
 
 function createItem({ id, title, soon }) {

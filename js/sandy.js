@@ -45,6 +45,8 @@ let skipTyping = null;     // допечатать текущую реплику
 let holding = null;        // оборвать выдержку показанной реплики сейчас
 let stopChoice = null;     // снимает слушатели показанного выбора
 // Два канала реплик в режиме comment (см. «Сэнди» в CLAUDE.md):
+// Зона (setZone): пока её блок на экране, Сэнди стоит под ним, а цели реплик только подсвечиваются
+let zone = null;           // { anchor, placement: 'bottom', zone: true, moved } — moved: игрок сам её передвинул
 let story = null;          // сюжетная реплика шага: { raw, line, spot, hasNext, resolve, phase } — реакцией не отменяется
 let reaction = null;       // реакция на действие игрока: { raw, line } — показывается поверх сюжета
 
@@ -66,6 +68,7 @@ export function initSandy() {
       moving?.cancel();
       placement = null;
       side = null;
+      if (zone) zone.moved = true; // в зоне — дальше говорит там, куда поставили
     },
     onEnd: (end) => {
       userPos = end;
@@ -132,6 +135,7 @@ export function reset() {
   scriptActive = false;
   placement = null;
   side = null;
+  zone = null;
   moveId += 1;
   moving = null;
   setEmotion('normal');
@@ -318,9 +322,9 @@ async function runReaction(item) {
 
 // Переезд к цели (если есть), эмоция, печать. false — пока шли, реплику заменили. started — печать началась
 async function present(line, id, target, started) {
-  if (target?.anchor) {
+  if (target?.anchor || zoneShown()) { // в зоне — и реплика без цели звучит с места зоны
     hideBody();
-    await goTo(target);
+    await goTo(target ?? {});
     if (id !== task) return false;
   }
   resetBody();
@@ -663,7 +667,9 @@ function layoutBody() {
 const OPPOSITE = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
 
 // Куда встать, чтобы оказаться рядом с anchor: { x, y, side }. Цели нет или она не видна — null
-function findPlace({ anchor, placement: wanted = 'bottom' }) {
+function findPlace(spot) {
+  if (spot.zone) return zonePlace(spot);
+  const { anchor, placement: wanted = 'bottom' } = spot;
   if (anchor === 'center') {
     // Ширина группы фиксированная — чтобы от реплики к реплике Сэнди не ёрзала
     return {
@@ -700,6 +706,14 @@ function findPlace({ anchor, placement: wanted = 'bottom' }) {
 // Встать к цели. Её ещё нет (слой карты меняется) — немного подождать, потом остаться на месте
 // (orHome — не ждать и вернуться домой)
 async function goTo(spot, { orHome = false } = {}) {
+  if (zoneShown()) {
+    pulseTarget(spot);
+    if (zone.moved) { // её сюда поставили — стоит, где стоит
+      layoutBody();
+      return;
+    }
+    spot = zone;
+  }
   const id = ++moveId;
   const start = now();
   let place = findPlace(spot);
@@ -715,6 +729,47 @@ async function goTo(spot, { orHome = false } = {}) {
   if (!place) return;
   placement = spot;
   await moveTo(place, spot);
+}
+
+// ---------- Зона ----------
+// Пока на экране блок zone (сейчас — блок перебора в «Брутфорсе», его включает builder.js), все реплики Сэнди
+// говорит с одного места: под ним, по центру его ширины (не влезает — над ним). Цель реплики к себе не зовёт,
+// а коротко пульсирует мятным. Утащили мышью — до закрытия зоны говорит там, куда поставили.
+
+const PULSE = { ms: 650, times: 2 };
+
+// selector — блок зоны; null — зоны нет. Та же зона ещё раз (перерисовка раздела) — ничего не сбрасывает
+export function setZone(selector) {
+  if (zone?.anchor === selector) return;
+  zone = selector ? { anchor: selector, placement: 'bottom', zone: true, moved: false } : null;
+}
+
+const visibleRect = (selector) => [...document.querySelectorAll(selector)]
+  .map((el) => ({ el, rect: el.getBoundingClientRect() }))
+  .find(({ rect }) => rect.width > 0);
+
+const zoneShown = () => Boolean(zone && !scriptActive && visibleRect(zone.anchor));
+
+function zonePlace({ anchor }) {
+  const found = visibleRect(anchor);
+  if (!found) return null;
+  const { rect } = found;
+  const distance = 24;
+  const x = rect.left + rect.width / 2 - SIZE / 2;
+  const below = rect.bottom + distance;
+  const fitsBelow = below + SIZE + EDGE <= window.innerHeight;
+  const y = fitsBelow ? below : rect.top - distance - SIZE;
+  return { ...clampToScreen({ x, y }, { width: SIZE, height: SIZE }), side: fitsBelow ? 'bottom' : 'top' };
+}
+
+// Цель реплики (кроме самого блока зоны и того, что внутри него) — мягкая мятная пульсация
+function pulseTarget(spot) {
+  if (!spot?.anchor || spot.zone || spot.anchor === 'center') return;
+  const target = visibleRect(spot.anchor)?.el;
+  if (!target || target.closest(zone.anchor)) return;
+  animate(target, {
+    boxShadow: ['0 0 0 0 rgba(124, 224, 195, 0)', '0 0 0 4px rgba(124, 224, 195, .45)', '0 0 0 12px rgba(124, 224, 195, 0)'],
+  }, { duration: PULSE.ms, iterations: PULSE.times, easing: 'ease-out' });
 }
 
 function goHomeSmoothly() {
