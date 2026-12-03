@@ -1,5 +1,7 @@
 // Сохранение прогресса в localStorage.
 
+import { isDev } from './config.js';
+
 const STORAGE_PREFIX = 'hacking-trainee';
 const SAVE_KEY = `${STORAGE_PREFIX}:save`;
 
@@ -48,9 +50,10 @@ export function clearProgress() {
 
 // ?reset стирает прогресс и открывает страницу заново уже без параметра,
 // чтобы F5 не сбрасывал снова. Возвращает true, если идёт перезагрузка.
+// Только в режиме разработчика (localhost или ?dev): на проде ?reset без ?dev ничего не делает
 export function handleReset() {
   const url = new URL(location.href);
-  if (!url.searchParams.has('reset')) return false;
+  if (!url.searchParams.has('reset') || !isDev()) return false;
 
   try {
     Object.keys(localStorage)

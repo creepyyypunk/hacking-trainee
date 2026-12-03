@@ -11,6 +11,9 @@ import {
 import { getSettings, setSetting } from './settings.js';
 
 const SOUNDS_DIR = new URL('../assets/sounds/', import.meta.url);
+// Какие файлы реально лежат в assets/sounds/ — только их и запрашиваем (на хостинге каждый 404 — красная строка
+// в консоли). Положила <эффект>.mp3, чтобы заменить синтез, — допиши его имя сюда
+const FILES = ['hop_glitch', 'hack_glitch'];
 
 // Громкость звука относительно синтеза в SYNTH (и файла как есть). Печать и клавиши остаются тихими
 const LOUD = 1.9;
@@ -169,7 +172,7 @@ async function loadFile(name) {
   }
 }
 
-[...Object.keys(SYNTH), ...GLITCHES].forEach(loadFile);
+FILES.forEach(loadFile);
 
 // ---------- Воспроизведение ----------
 

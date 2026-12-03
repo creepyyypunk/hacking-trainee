@@ -6,6 +6,7 @@ import * as cards from './cards.js';
 import {
   after, fastForward, now, stopAll,
 } from './clock.js';
+import { isDev } from './config.js';
 import * as desktop from './desktop.js';
 import { ENDGAME_REACTIONS } from './data/endgame.js';
 import * as effects from './effects.js';
@@ -76,7 +77,8 @@ export const getCurrent = () => current;
 // ---------- Запуск ----------
 
 export function startStory() {
-  const jump = new URLSearchParams(location.search).get('step');
+  // ?step=<id> — прыжок на шаг, только в режиме разработчика (localhost или ?dev): на проде без ?dev не работает
+  const jump = isDev() && new URLSearchParams(location.search).get('step');
   if (jump && goTo(jump)) return;
 
   // Вход уже пройден — короткая версия, дальше с сохранённого места.

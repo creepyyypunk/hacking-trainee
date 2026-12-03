@@ -15,11 +15,17 @@ import { GIRLS } from '../data/girls.js';
 import { freezeTabs, openTab, registerTab } from '../desktop.js';
 import { decryptText, shake } from '../effects.js';
 import { GERANKA_FLIGHT as F, GERANKA_TIMING as T } from '../geranka-config.js';
+import { clearZone, setZone } from '../sandy.js';
 import { play } from '../sound.js';
 import { gerankaTexts as TEXT } from '../story.js';
 import { fillText, pick } from '../text.js';
 import { createGerankaMap } from './geranka-map.js';
 import { strikeAlt } from './girls.js';
+
+// Пульт на экране — Сэнди говорит из-под телеметрии (зона, sandy.js): статус полёта, отсчёт, список целей
+// и кнопку пуска не закрывает, цели реплик (импорт, крышка) только пульсируют
+const ZONE = '.gk-telemetry';
+const ZONE_AVOID = ['.gk-side', '.gk-bar', '.gk-count-num', '.gk-count-sub']; // отсчёт — во весь пульт: только цифры
 
 const LAUNCH = ['off', 'countdown', 'flight', 'done'];
 const DOX_POINTS = GIRLS.map(({ dox }) => dox.coords); // куда смотрит карта, пока целей нет
@@ -161,6 +167,7 @@ function mount({ body, infoEl }) {
   return () => {
     view?.console?.map.destroy();
     view = null;
+    clearZone(ZONE);
   };
 }
 
@@ -303,6 +310,7 @@ async function unlock() {
 // ---------- Пульт ----------
 
 function buildConsole() {
+  setZone(ZONE, { avoid: ZONE_AVOID });
   view.infoEl.textContent = TEXT.info;
   view.infoEl.classList.remove('is-danger');
   view.root.innerHTML = `

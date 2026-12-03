@@ -21,7 +21,9 @@ import { FINAL_KEY } from '../data/secrets.js';
 import { freezeTabs } from '../desktop.js';
 import { decryptText, shake } from '../effects.js';
 import { KEYGAME as K, KEYGAME_TIMING as T } from '../remote-config.js';
-import { endCompute, setPanic } from '../sandy.js';
+import {
+  clearZone, endCompute, setPanic, setZone,
+} from '../sandy.js';
 import { play } from '../sound.js';
 import { loadState } from '../store.js';
 import { keygameTexts as TEXT } from '../story.js';
@@ -44,6 +46,10 @@ let view = null;      // { box, solved, onApply }
 let stopTick = null;  // таймер раунда
 let preview = null;   // [r, c] — ячейка под курсором
 
+// Пока игра на экране, Сэнди говорит из-под строки правил, по центру (зона, sandy.js): сетку, буфер и слои не закрывает
+const ZONE = '.kg-rule';
+const ZONE_AVOID = ['.kg-head', '.kg-board', '.kg-side', '.kg-slots'];
+
 // ---------- Сценарий ----------
 
 export function reset() {
@@ -51,6 +57,7 @@ export function reset() {
   game = fresh();
   view = null;
   preview = null;
+  clearZone(ZONE);
 }
 
 // keygame — правка: чего в ней нет, не трогаем. fails — «хотя бы столько» (для прыжка на шаг с подсказкой)
@@ -80,6 +87,7 @@ export function mount(box, options) {
 export function unmount() {
   view = null;
   preview = null;
+  clearZone(ZONE);
 }
 
 function render() {
@@ -88,6 +96,7 @@ function render() {
   box.replaceChildren();
   if (['key', 'solved'].includes(game.phase)) {
     box.append(keyView(game.phase === 'solved'));
+    clearZone(ZONE);
     return;
   }
   const root = make('div', `kg ${game.panic ? 'is-panic' : ''} ${game.phase === 'scatter' ? 'is-scatter' : ''}`);
@@ -113,6 +122,7 @@ function render() {
     </div>
     <p class="kg-rule">${TEXT.rule}</p>`;
   box.append(root);
+  setZone(ZONE, { avoid: ZONE_AVOID, cover: true }); // строку правил задеть можно, если под ней тесно
   drawBoard(root.querySelector('.kg-board'));
   drawLayers();
   drawBuffer();

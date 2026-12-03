@@ -5,7 +5,7 @@
 import { emit, on } from '../bus.js';
 import { SECTIONS } from '../data/builder.js';
 import { freezeTabs, registerTab } from '../desktop.js';
-import { setZone } from '../sandy.js';
+import { clearZone, setZone } from '../sandy.js';
 import { saveState } from '../store.js';
 import { builderTexts } from '../story.js';
 import {
@@ -72,7 +72,9 @@ function mountBuilder({ body }) {
     mainEl.scrollTop = 0;
     view.run = null;
     const brute = state.section === 'brute' && state.brute !== 'locked';
-    setZone(brute ? BRUTE_ZONE : null); // в «Брутфорсе» Сэнди говорит из-под блока перебора (sandy.js, зона)
+    // в «Брутфорсе» Сэнди говорит из-под блока перебора (sandy.js, зона)
+    if (brute) setZone(BRUTE_ZONE);
+    else clearZone(BRUTE_ZONE);
     if (state.section === 'chimera' && state.chimera !== 'locked') view.run = renderChimera(mainEl);
     else if (brute) view.run = renderBrute(mainEl);
     else addText(mainEl, 'p', 'window-stub', state.section ? builderTexts.stub : builderTexts.empty);
@@ -95,7 +97,7 @@ function mountBuilder({ body }) {
   render();
   return () => {
     setView(null);
-    setZone(null);
+    clearZone(BRUTE_ZONE);
   };
 }
 

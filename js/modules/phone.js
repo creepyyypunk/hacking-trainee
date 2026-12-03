@@ -12,10 +12,11 @@ import { getNode } from '../data/nodes.js';
 import { freezeTabs } from '../desktop.js';
 import { decryptText } from '../effects.js';
 import { PHONE_TIMING as T } from '../remote-config.js';
-import { compute } from '../sandy.js';
+import { compute, refit } from '../sandy.js';
 import { play, startGlitch } from '../sound.js';
 import { phoneTexts as TEXT } from '../story.js';
 import { fillText } from '../text.js';
+import { runGlitch } from './breach.js';
 
 export const PHONE = 'doxphone';
 const CARD = `node:${PHONE}`;
@@ -31,6 +32,7 @@ export const state = defaults();
 let log = [];           // перехваченные SMS: { code, time }
 let stopPending = null; // SMS в пути
 let toast = null;       // { el, stop }
+let smsBlock = 'shown'; // блок «Перехват SMS» в карточке: hidden — ещё нет (идёт взлом) | fresh — появляется | shown
 
 export function initPhone() {
   on('phone:play:hack', playHack);
@@ -52,6 +54,8 @@ export function reset() {
   log = [];
   stopPending?.();
   stopPending = null;
+  smsBlock = 'shown';
+  document.querySelectorAll(PHONE_CARDS).forEach((card) => card.classList.remove('is-hacking'));
   dropToast();
 }
 
@@ -70,8 +74,9 @@ export function applyState({ phone }) {
 // ---------- Карточка телефона: блок «Перехват SMS» ----------
 
 export function fillPhoneCard(body) {
+  if (smsBlock === 'hidden') return; // взлом ещё идёт: блок появится в его конце
   const box = document.createElement('section');
-  box.className = 'ph';
+  box.className = `ph ${smsBlock === 'fresh' ? 'is-fresh' : ''}`;
   box.innerHTML = `
     <p class="ph-title">${TEXT.title}</p>
     <button class="ph-switch" type="button" role="switch" data-action="forward">
@@ -166,17 +171,24 @@ export function dropToast() {
 }
 
 // ---------- Взлом ----------
+// Как взлом щита скрытого узла (map.js, playCrack): помехи на весь экран (runGlitch), звук hack_glitch с затуханием
+// (он же приглушает музыку), карточка дёргается и разъезжается по каналам, Сэнди вычисляет с glitch.
+// Потом номер проявляется расшифровкой, и только после этого появляется блок «Перехват SMS»
 
-const phoneCards = () => [...document.querySelectorAll(`.card[data-card="${CARD}"]:not([hidden])`)];
+const PHONE_CARDS = `.card[data-card="${CARD}"]`;
+const phoneCards = () => [...document.querySelectorAll(`${PHONE_CARDS}:not([hidden])`)];
 
 async function playHack() {
   if (isOpen()) return;
   state.status = 'hacking';
+  smsBlock = 'hidden';
   refreshCards(CARD);
   freezeTabs(true);
-  compute(T.hack + T.reveal, { glitch: true });
+  compute(T.hack + T.reveal + T.smsIn, { glitch: true });
   play('dot');
   const stopSound = startGlitch('hack_glitch');
+  const glitching = runGlitch(T.hack);
+  phoneCards().forEach((card) => card.classList.add('is-hacking'));
 
   const stopJolts = every(T.hackJoltEvery, () => {
     phoneCards().forEach((card) => jolt(card.querySelector('.card-inner')));
@@ -185,6 +197,8 @@ async function playHack() {
   await wait(T.hack);
   stopJolts();
   stopSound();
+  await glitching;
+  document.querySelectorAll(PHONE_CARDS).forEach((card) => card.classList.remove('is-hacking'));
 
   state.status = 'open';
   refreshCards(CARD);
@@ -192,6 +206,13 @@ async function playHack() {
   const number = phoneNumber();
   const rows = phoneCards().map((card) => card.querySelector('[data-field="phone"]')).filter(Boolean);
   await Promise.all([wait(T.reveal), ...rows.map((dd) => decryptText(dd, number, T.reveal))]);
+
+  smsBlock = 'fresh'; // блок «Перехват SMS» въезжает
+  refreshCards(CARD);
+  refit(); // карточка выросла — Сэнди её не закрывает
+  play('key');
+  await wait(T.smsIn);
+  smsBlock = 'shown';
   freezeTabs(false);
   emit('phone:hacked');
 }

@@ -324,6 +324,9 @@ async function runReaction(item) {
 async function present(line, id, target, started) {
   if (target?.anchor || zoneShown()) { // в зоне — и реплика без цели звучит с места зоны
     hideBody();
+    // Текст — заранее: место выбирается так, чтобы и он ничего важного не закрыл (findPlace)
+    body.classList.toggle('is-talking', Boolean(computing?.panic));
+    prepareText(line.text);
     await goTo(target ?? {});
     if (id !== task) return false;
   }
@@ -649,27 +652,198 @@ function setPos({ x, y }) {
 // Стоит слева от цели — текст тоже влево, стоит над ней — растёт вверх: цель не закрываем.
 function layoutBody() {
   if (body.hidden) return;
-  // Места с нужной стороны мало, но читать можно — текст просто станет уже
-  const room = { right: window.innerWidth - EDGE - pos.x - SIZE - GAP, left: pos.x - GAP - EDGE };
-  const [first, second] = side === 'left' ? ['left', 'right'] : ['right', 'left'];
-  const chosen = room[first] >= TEXT_ROOM ? first : second;
-  body.style.maxWidth = `${Math.min(TEXT_WIDTH, Math.max(TEXT_ROOM, room[chosen]))}px`;
-  const { offsetWidth: width, offsetHeight: height } = body;
-  const toLeft = chosen === 'left';
-  const wanted = side === 'top' ? pos.y + SIZE - height : pos.y;
-  const top = Math.min(Math.max(wanted, EDGE), Math.max(EDGE, window.innerHeight - EDGE - height));
-
-  body.style.left = `${toLeft ? -GAP - width : SIZE + GAP}px`;
+  const { left, top, maxWidth, toLeft } = bodyLayout(pos, side, measureBody);
+  body.style.maxWidth = `${maxWidth}px`;
+  body.style.left = `${left - pos.x}px`;
   body.style.top = `${top - pos.y}px`;
   body.classList.toggle('is-left', toLeft);
 }
 
+// Где окажется текст, если аватар стоит в at, а цель с этой стороны (side): прямоугольник на экране.
+// measure(maxWidth) → { width, height } текста при такой ширине
+function bodyLayout(at, where, measure) {
+  // Места с нужной стороны мало, но читать можно — текст просто станет уже
+  const room = { right: window.innerWidth - EDGE - at.x - SIZE - GAP, left: at.x - GAP - EDGE };
+  const [first, second] = where === 'left' ? ['left', 'right'] : ['right', 'left'];
+  const chosen = room[first] >= TEXT_ROOM ? first : second;
+  const maxWidth = Math.min(TEXT_WIDTH, Math.max(TEXT_ROOM, room[chosen]));
+  const { width, height } = measure(maxWidth);
+  const toLeft = chosen === 'left';
+  const wanted = where === 'top' ? at.y + SIZE - height : at.y;
+  const top = Math.min(Math.max(wanted, EDGE), Math.max(EDGE, window.innerHeight - EDGE - height));
+  const left = toLeft ? at.x - GAP - width : at.x + SIZE + GAP;
+  return {
+    left, top, width, height, maxWidth, toLeft,
+  };
+}
+
+// Размер текста при такой ширине. Текста нет (встаёт к цели шага, реплика ещё впереди) — типичная реплика
+const TYPICAL = { width: 300, height: 72 };
+function measureBody(maxWidth) {
+  const empty = !body.classList.contains('is-code')
+    && !$('sandy-shown').textContent && !$('sandy-rest').textContent;
+  if (empty) return { width: Math.min(TYPICAL.width, maxWidth), height: TYPICAL.height };
+  const hidden = body.hidden;
+  const old = body.style.maxWidth;
+  if (hidden) {
+    body.style.visibility = 'hidden';
+    body.hidden = false;
+  }
+  body.style.maxWidth = `${maxWidth}px`;
+  const size = { width: body.offsetWidth, height: body.offsetHeight };
+  body.style.maxWidth = old;
+  if (hidden) {
+    body.hidden = true;
+    body.style.visibility = '';
+  }
+  return size;
+}
+
 const OPPOSITE = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
 
-// Куда встать, чтобы оказаться рядом с anchor: { x, y, side }. Цели нет или она не видна — null
+// ---------- Где встать: кандидаты и проверка пересечений ----------
+// Группа Сэнди — аватар и текст рядом. Места-кандидаты перебираются по порядку (нужная сторона цели, обратная,
+// остальные, те же стороны со сдвигом к краям цели, края окна, где цель), и берётся первое, где группа ничего
+// важного не закрывает:
+// - жёстко (hard) — саму цель (у placement 'content' — только её содержимое), блоки avoid у места;
+// - мягко (soft) — интерактивное в окне цели (KEEP_CLEAR): поля, кнопки, списки файлов, текст заметки, игровое поле.
+// Чистого места нет — с наименьшим перекрытием (жёсткое во много раз хуже мягкого). Зона — только жёсткое.
+// Перетащила игрок — стоит, где поставили (это решают goTo и перетаскивание, не findPlace).
+
+const WINDOWS = '.rw, .window, .card, #scout-window, #map-trap';
+// Только то, с чем игрок что-то делает (и текст заметки, который читает). Логи и переписка — нет: иначе рядом с целью
+// не остаётся ни одного «чистого» места и Сэнди уезжает от неё на край окна
+const KEEP_CLEAR = [
+  'input', 'select', 'textarea', 'button:not(:disabled)', '[role="listitem"]', '.np-text',
+  '.kg-board', '.kg-slots', '.kg-layers', '.gk-list', '.gk-telemetry',
+].join(', ');
+const GAP_CONTENT = 10; // от содержимого (placement 'content') до аватара
+const DISTANCE = 24;    // от цели до аватара
+const HARD = 1000;      // во сколько раз жёсткое перекрытие хуже мягкого
+
+// Видимая часть элемента: обрезана прокручиваемыми предками и экраном
+function clipRect(el) {
+  let { left, top, right, bottom } = el.getBoundingClientRect();
+  for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(node);
+    if (overflowX === 'visible' && overflowY === 'visible') continue;
+    const box = node.getBoundingClientRect();
+    left = Math.max(left, box.left);
+    top = Math.max(top, box.top);
+    right = Math.min(right, box.right);
+    bottom = Math.min(bottom, box.bottom);
+  }
+  return {
+    left: Math.max(left, 0), top: Math.max(top, 0),
+    right: Math.min(right, window.innerWidth), bottom: Math.min(bottom, window.innerHeight),
+  };
+}
+
+// Содержимое элемента — от его левого края до правого, от верха до низа последней видимой строки (файла).
+// Пусто — полоска у верха
+function contentRect(el) {
+  const clip = clipRect(el);
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  let bottom = -Infinity;
+  for (const rect of range.getClientRects()) {
+    if (!rect.width || !rect.height || rect.top >= clip.bottom || rect.bottom <= clip.top) continue;
+    bottom = Math.max(bottom, Math.min(rect.bottom, clip.bottom));
+  }
+  if (bottom === -Infinity) bottom = clip.top;
+  return {
+    left: clip.left, top: clip.top, right: clip.right, bottom, width: clip.right - clip.left, height: bottom - clip.top,
+  };
+}
+
+function overlap(a, b) {
+  const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+const shownRects = (selector, inside = document) => (selector ? [...inside.querySelectorAll(selector)] : [])
+  .filter((el) => el.getClientRects().length)
+  .map(clipRect)
+  .filter(({ left, top, right, bottom }) => right > left && bottom > top);
+
+// Кандидаты вокруг rect: { x, y, side }. wanted — нужная сторона (или 'content' — под содержимым, по левому краю),
+// frame — окно, где цель: вдоль его краёв, снаружи и внутри, — ближайшее свободное место
+function candidates(rect, wanted, frame) {
+  const centerX = rect.left + rect.width / 2 - SIZE / 2;
+  const centerY = rect.top + rect.height / 2 - SIZE / 2;
+  const sides = {
+    top: { x: centerX, y: rect.top - DISTANCE - SIZE },
+    bottom: { x: centerX, y: rect.bottom + DISTANCE },
+    left: { x: rect.left - DISTANCE - SIZE, y: centerY },
+    right: { x: rect.right + DISTANCE, y: centerY },
+  };
+  const list = [];
+  if (wanted === 'content') list.push({ x: rect.left, y: rect.bottom + GAP_CONTENT, side: 'bottom' });
+  const order = wanted === 'content' ? ['bottom', 'right', 'left', 'top'] : [wanted, OPPOSITE[wanted], 'bottom', 'top', 'right', 'left'];
+  for (const name of new Set(order)) list.push({ ...sides[name], side: name });
+  list.push(
+    { x: rect.left, y: sides.bottom.y, side: 'bottom' },
+    { x: rect.right - SIZE, y: sides.bottom.y, side: 'bottom' },
+    { x: rect.left, y: sides.top.y, side: 'top' },
+    { x: rect.right - SIZE, y: sides.top.y, side: 'top' },
+    { x: sides.right.x, y: rect.top, side: 'right' },
+    { x: sides.right.x, y: rect.bottom - SIZE, side: 'right' },
+    { x: sides.left.x, y: rect.top, side: 'left' },
+    { x: sides.left.x, y: rect.bottom - SIZE, side: 'left' },
+  );
+  if (frame) {
+    const pad = 14;
+    list.push(
+      { x: rect.left, y: frame.bottom + DISTANCE / 2, side: 'bottom' },
+      { x: frame.right + DISTANCE / 2, y: centerY, side: 'right' },
+      { x: frame.left - DISTANCE / 2 - SIZE, y: centerY, side: 'left' },
+      { x: rect.left, y: frame.top - DISTANCE / 2 - SIZE, side: 'top' },
+      { x: frame.left + pad, y: frame.bottom - pad - SIZE, side: 'top' },
+      { x: frame.right - pad - SIZE, y: frame.bottom - pad - SIZE, side: 'top' },
+      { x: frame.right - pad - SIZE, y: frame.top + pad + 36, side: 'left' },
+    );
+  }
+  return list.map((place) => ({ ...clampToScreen(place, { width: SIZE, height: SIZE }), side: place.side }));
+}
+
+// Лучшее место из кандидатов: первое чистое, иначе — с наименьшим перекрытием.
+// firstFree — первое без жёстких перекрытий (зона: её место важнее мягкого)
+function pickPlace(list, hard, soft, { firstFree = false } = {}) {
+  const sizes = new Map(); // ширина текста → его размер: мерить один раз
+  const measure = (maxWidth) => {
+    if (!sizes.has(maxWidth)) sizes.set(maxWidth, measureBody(maxWidth));
+    return sizes.get(maxWidth);
+  };
+  let best = null;
+  for (const place of list) {
+    const text = bodyLayout(place, place.side, measure);
+    const group = [
+      { left: place.x, top: place.y, right: place.x + SIZE, bottom: place.y + SIZE },
+      { left: text.left, top: text.top, right: text.left + text.width, bottom: text.top + text.height },
+    ];
+    const cost = (rects) => group.reduce((sum, part) => sum + rects.reduce((acc, rect) => acc + overlap(part, rect), 0), 0);
+    const hardCost = cost(hard);
+    const score = hardCost * HARD + cost(soft);
+    if (!score || (firstFree && !hardCost)) return place;
+    if (!best || score < best.score) best = { place, score };
+  }
+  return best?.place ?? null;
+}
+
+// anchor — селектор или массив селекторов по приоритету: первый, у которого есть видимый элемент
+function firstShown(anchor) {
+  for (const selector of [anchor].flat()) {
+    const el = [...document.querySelectorAll(selector)].find((item) => item.getBoundingClientRect().width > 0);
+    if (el) return el;
+  }
+  return null;
+}
+
+// Куда встать, чтобы оказаться рядом с anchor: { x, y, side }. Цели нет или она не видна — null.
+// У места может быть avoid — селекторы блоков, которые нельзя закрывать (кроме самой цели)
 function findPlace(spot) {
-  if (spot.zone) return zonePlace(spot);
-  const { anchor, placement: wanted = 'bottom' } = spot;
+  const { anchor, placement: wanted = 'bottom', avoid } = spot;
   if (anchor === 'center') {
     // Ширина группы фиксированная — чтобы от реплики к реплике Сэнди не ёрзала
     return {
@@ -677,30 +851,24 @@ function findPlace(spot) {
       y: window.innerHeight / 2 - SIZE,
     };
   }
-  const rect = [...document.querySelectorAll(anchor)]
-    .map((el) => el.getBoundingClientRect())
-    .find(({ width }) => width > 0);
-  if (!rect) return null;
-
-  const distance = 24;
-  const centerX = rect.left + rect.width / 2 - SIZE / 2;
-  const centerY = rect.top + rect.height / 2 - SIZE / 2;
-  const spots = {
-    top: { x: centerX, y: rect.top - distance - SIZE },
-    bottom: { x: centerX, y: rect.bottom + distance },
-    left: { x: rect.left - distance - SIZE, y: centerY },
-    right: { x: rect.right + distance, y: centerY },
-  };
-  // У края экрана прижало бы прямо к цели, а сбоку ещё и не влез бы текст — тогда другая сторона
-  const fits = ({ x, y, side: name }) => {
-    if (name === 'left') return x - GAP - TEXT_ROOM >= EDGE && x + SIZE < rect.left;
-    if (name === 'right') return x + SIZE + GAP + TEXT_ROOM + EDGE <= window.innerWidth && x > rect.right;
-    return name === 'top' ? y + SIZE < rect.top : y > rect.bottom;
-  };
-  const places = [...new Set([wanted, OPPOSITE[wanted], ...Object.keys(spots)])].map((name) => ({
-    ...clampToScreen(spots[name], { width: SIZE, height: SIZE }), side: name,
-  }));
-  return places.find(fits) ?? places[0];
+  const el = firstShown(anchor);
+  if (!el) return null;
+  const rect = wanted === 'content' ? contentRect(el) : el.getBoundingClientRect();
+  const frameEl = el.closest(WINDOWS);
+  const frame = frameEl && frameEl !== el ? frameEl.getBoundingClientRect() : null;
+  const avoidRects = shownRects([avoid].flat().filter(Boolean).join(', '));
+  // Зона: блок зоны и avoid — жёстко (у зоны с cover сам блок — мягко: тонкую строку можно задеть, если под ней
+  // тесно), интерактивное окна не считается — место зоны важнее
+  if (spot.zone) {
+    const [hard, soft] = spot.cover ? [avoidRects, [rect]] : [[rect, ...avoidRects], []];
+    return pickPlace(candidates(rect, wanted, frame), hard, soft, { firstFree: true });
+  }
+  // Мягкое — интерактивное в окне цели, кроме самой цели, её предков и потомков (их и так закрывать нельзя)
+  const soft = !frameEl ? [] : [...frameEl.querySelectorAll(KEEP_CLEAR)]
+    .filter((item) => !item.contains(el) && !el.contains(item) && item.getClientRects().length)
+    .map(clipRect)
+    .filter(({ left, top, right, bottom }) => right > left && bottom > top);
+  return pickPlace(candidates(rect, wanted, frame), [rect, ...avoidRects], soft);
 }
 
 // Встать к цели. Её ещё нет (слой карты меняется) — немного подождать, потом остаться на месте
@@ -732,35 +900,35 @@ async function goTo(spot, { orHome = false } = {}) {
 }
 
 // ---------- Зона ----------
-// Пока на экране блок zone (сейчас — блок перебора в «Брутфорсе», его включает builder.js), все реплики Сэнди
-// говорит с одного места: под ним, по центру его ширины (не влезает — над ним). Цель реплики к себе не зовёт,
+// Пока на экране блок zone, все реплики Сэнди говорит с одного места: под ним, по центру его ширины (не влезает —
+// над ним; закрыла бы блоки avoid — ближайшее свободное место, как у обычной цели). Цель реплики к себе не зовёт,
 // а коротко пульсирует мятным. Утащили мышью — до закрытия зоны говорит там, куда поставили.
+// Зоны: блок перебора «Брутфорса» (builder.js), телеметрия пульта Гераньки (geranka.js), строка правил мини-игры
+// ключа (keygame.js).
 
 const PULSE = { ms: 650, times: 2 };
 
-// selector — блок зоны; null — зоны нет. Та же зона ещё раз (перерисовка раздела) — ничего не сбрасывает
-export function setZone(selector) {
+// selector — блок зоны; null — зоны нет. avoid — что ещё не закрывать. Та же зона ещё раз (перерисовка раздела) —
+// ничего не сбрасывает
+// cover — сам блок можно задеть, когда под ним тесно (тонкая строка, как правила мини-игры)
+export function setZone(selector, { avoid = [], cover = false } = {}) {
   if (zone?.anchor === selector) return;
-  zone = selector ? { anchor: selector, placement: 'bottom', zone: true, moved: false } : null;
+  zone = selector ? {
+    anchor: selector, placement: 'bottom', avoid, cover, zone: true, moved: false,
+  } : null;
 }
 
-const visibleRect = (selector) => [...document.querySelectorAll(selector)]
-  .map((el) => ({ el, rect: el.getBoundingClientRect() }))
-  .find(({ rect }) => rect.width > 0);
+// Убрать зону, только если она всё ещё эта (её уже могла сменить другая)
+export function clearZone(selector) {
+  if (zone?.anchor === selector) zone = null;
+}
+
+const visibleRect = (anchor) => {
+  const el = firstShown(anchor);
+  return el && { el, rect: el.getBoundingClientRect() };
+};
 
 const zoneShown = () => Boolean(zone && !scriptActive && visibleRect(zone.anchor));
-
-function zonePlace({ anchor }) {
-  const found = visibleRect(anchor);
-  if (!found) return null;
-  const { rect } = found;
-  const distance = 24;
-  const x = rect.left + rect.width / 2 - SIZE / 2;
-  const below = rect.bottom + distance;
-  const fitsBelow = below + SIZE + EDGE <= window.innerHeight;
-  const y = fitsBelow ? below : rect.top - distance - SIZE;
-  return { ...clampToScreen({ x, y }, { width: SIZE, height: SIZE }), side: fitsBelow ? 'bottom' : 'top' };
-}
 
 // Цель реплики (кроме самого блока зоны и того, что внутри него) — мягкая мятная пульсация
 function pulseTarget(spot) {
@@ -775,6 +943,15 @@ function pulseTarget(spot) {
 function goHomeSmoothly() {
   placement = null;
   return moveTo(userPos);
+}
+
+// Цель выросла или сдвинулась (в карточке появился новый блок): встать заново у той же цели.
+// Перетащили мышью (места нет) — стоит, где стоит
+export function refit() {
+  if (scriptActive || !placement) return;
+  if (zoneShown() && placement === zone && zone.moved) return;
+  const place = findPlace(placement);
+  if (place) moveTo(place);
 }
 
 // Место на новом шаге: у его цели, а если её нет — дома

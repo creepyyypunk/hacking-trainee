@@ -70,15 +70,24 @@ const atWin = (id, placement) => spot(`.rw[data-app="${id}"]`, placement);
 const AT_LOCKED_ROW = spot('.fx-item[data-kind="locked"]', 'bottom');
 // «Сканировать» у папки или в её окне; не видно ни того, ни другого — сама красная папка в боковой панели
 const AT_REMOTE_SCAN = viaPill('.fx-item [data-action="scan"], .rw[data-app="locked"] [data-action="scan"], .fx-side-item.is-locked');
-const AT_DUMP = spot('.fx-banner [data-action="send"]', 'right'); // не на строке header.dump: её тащат мышью
+// Файлы в проводнике: под последним видимым файлом списка, по его левому краю — ни файлы, ни плашку «Отправить…»
+// не закрывает (placement 'content' — под содержимым, sandy.js). Стол свёрнут — под плашкой в шапке
+const AT_FILES = { anchor: ['#remote-pill', '.fx-list'], placement: 'content', avoid: '.fx-banner' };
 const AT_BRUTE_RUN = spot('.brute-side', 'bottom');
 const AT_THREADS = spot('.brute-threads', 'bottom');
 const AT_DICTS = spot('.brute-dicts', 'top');
 const AT_STOP = spot('.brute-stop:not([hidden]), .brute-live', 'bottom');
 const AT_ANALYZE = spot('#decrypt-analyze', 'right');
 const AT_KEY = spot('.dc-key', 'bottom');
-const AT_NOTES = spot('.np-list', 'left');
-const AT_NOTE_PAGE = spot('.np-page', 'top');
+// Блокнот: под последней строкой текста открытой заметки (заметки нет — под списком заметок)
+const AT_NOTE_TEXT = {
+  anchor: ['#remote-pill', '.rw[data-app="notepad"] .np-text', '.rw[data-app="notepad"] .np-list'], placement: 'content',
+};
+// Документ из проводника (Блокнот в режиме одного файла) — под его текстом
+const atDocText = (selector = '.rw.is-focused[data-app^="doc:"]') => ({
+  anchor: ['#remote-pill', `${selector} .np-text`], placement: 'content',
+});
+const AT_DOC_TEXT = atDocText();
 
 // Глава 3: доксер-телефон на карте и Телеграм на столе
 const PHONE_CARD = '.card[data-card="node:doxphone"]';
@@ -93,7 +102,6 @@ const AT_TG_CHATS = viaPill('.tgm-list', 'left');
 const AT_TG_CLEARED = viaPill('.tgm-cleared, .tgm-pick');
 const AT_KEY_MSG = viaPill('.tgm-msg.is-key', 'left');
 const AT_KEY_SEND = viaPill('.tgm-msg.is-key [data-action="send-key"]', 'left');
-const AT_TG_BANNER = viaPill('.fx-banner [data-action="send"]', 'top'); // справа у края экрана тесно
 const AT_RESTORE = spot('#decrypt-restore', 'right');
 const AT_DECODE = spot('#decrypt-decode', 'right');
 
@@ -103,7 +111,6 @@ const AT_BOT_BTN = spot('#snos-bot-btn', 'right');
 const AT_SNOS_ACTIONS = spot('.sn-actions', 'bottom');
 const AT_SNOS_DELETE = spot('#snos-delete', 'bottom');
 const AT_TG_PICK = viaPill('#tg-export, .tgm-side [data-action="pick"]', 'right');
-const AT_EXPORT_BANNER = viaPill('.fx-banner [data-action="send"]', 'top');
 const AT_DOX_RUN = spot('#dox-run', 'right');
 const AT_DOX_RESULTS = spot('.dx-results', 'top');
 const AT_GERANKA = spot('#tab-geranka', 'bottom');
@@ -115,8 +122,9 @@ const AT_GK_LAUNCH = spot('.gk-fire', 'left');
 const AT_DECRYPT = spot('#tab-decrypt:not(.is-active), #decrypt-decode', 'bottom');
 // Телеграм сеснея: открыт — у списка чатов, нет — у значка на панели задач, стол свёрнут — у плашки
 const AT_TG_APP = viaPill('.tgm-list, #rd-app-telegram', 'left');
-// Глава 3, часть 4: мини-игра ключа. Сэнди — рядом со слоями, сетку не закрывает; не видно игры — у вкладки
-const AT_KG = spot('#tab-decrypt:not(.is-active), .kg-side', 'right');
+// Глава 3, часть 4: мини-игра ключа. Пока игра на экране, Сэнди говорит из зоны — под строкой правил, по центру
+// (keygame.js); «Сэнди, помоги» при этом только пульсирует. Не видно игры — у вкладки
+const AT_KG = spot('#tab-decrypt:not(.is-active), .kg-rule', 'bottom');
 const AT_KG_HELP = spot('#tab-decrypt:not(.is-active), #keygame-help', 'right');
 const AT_KG_APPLY = spot('#tab-decrypt:not(.is-active), #keygame-apply', 'bottom');
 // Глава 4: папка на столе (свёрнут — плашка), записка, плашка «СИСТЕМНЫЙ ДОСТУП»
@@ -125,7 +133,7 @@ const AT_VAULT = viaPill([
   '.fx-item[data-id="vault"]', '#rd-app-explorer',
 ].join(', '));
 const AT_README = viaPill('.fx-item[data-id="readme"]');
-const AT_README_DOC = viaPill('.rw[data-app="doc:readme"]', 'left');
+const AT_README_DOC = atDocText('.rw[data-app="doc:readme"]');
 const AT_FINAL = spot('#final-panel .final-box', 'right');
 const AT_OFF = viaPill('#remote .rd-off'); // «Отключиться» в шапке стола (свёрнут — плашка)
 
@@ -1190,10 +1198,10 @@ const chapter2 = chapter('Глава 2 · стол сеснея', [
       'Заголовок — в дешифратор. Мышкой на вкладку или кнопкой.',
     ],
     setup: onRemote({ remote: GOT_DUMP, builder: BRUTE_FAILED }),
-    ...AT_DUMP,
+    ...AT_FILES,
     lines: [{
       emotion: 'happy',
-      ...AT_DUMP,
+      ...AT_FILES,
       text: [
         'Есть! Это заголовок папки. Тащи его в дешифратор — прямо мышкой на вкладку.',
         'Вот он, красавчик. Перетащи на „Дешифратор“ или жми кнопку.',
@@ -1285,10 +1293,10 @@ const chapter2 = chapter('Глава 2 · стол сеснея', [
     remote: true,
     objective: ['Читай заметки. Где-то тут ключ.', 'Листай заметки, малышка. Все.'],
     setup: onRemote({ remote: IN_NOTEPAD, builder: BRUTE_FAILED, decrypt: ANALYZED }),
-    ...AT_NOTES,
+    ...AT_NOTE_TEXT,
     lines: [{
       emotion: 'sly',
-      ...AT_NOTES,
+      ...AT_NOTE_TEXT,
       text: [
         'Ну-с, что у нас тут. Читай всё, малышка.',
         'Заметочки сеснея. Ох, сейчас начнётся.',
@@ -1303,9 +1311,9 @@ const chapter2 = chapter('Глава 2 · стол сеснея', [
     remote: true,
     objective: 'Подарок... Давай в телегу, там поищем.',
     setup: onRemote({ remote: { ...IN_NOTEPAD, note: 'gift' }, builder: BRUTE_FAILED, decrypt: ANALYZED }),
-    ...AT_NOTE_PAGE,
+    ...AT_NOTE_TEXT,
     lines: [
-      { emotion: 'shock', ...AT_NOTE_PAGE, text: 'Стоп, подарок?.. Данные потёрты.' },
+      { emotion: 'shock', ...AT_NOTE_TEXT, text: 'Стоп, подарок?.. Данные потёрты.' },
       {
         emotion: 'sly',
         text: 'Ключа тут нет, но, может, в телеге что-то найдём.',
@@ -1560,10 +1568,10 @@ const chapter3 = chapter('Глава 3 · телеграм', [
     remote: true,
     objective: ['cache.tdb — в дешифратор. Мышкой на вкладку или кнопкой.', 'Тащи кэш в дешифратор, малышка.'],
     setup: onTelegram({ remote: IN_CACHE, phone: GOT_SMS }),
-    ...AT_TG_BANNER,
+    ...AT_FILES,
     lines: [{
       emotion: 'happy',
-      ...AT_TG_BANNER,
+      ...AT_FILES,
       text: [
         'Вот он, кэш. Тащи в дешифратор — или жми кнопку.',
         'cache.tdb, родненький. В дешифратор его, малышка.',
@@ -1952,10 +1960,10 @@ const chapter3b = chapter('Глава 3 · часть 2 · снос и докс'
       'Файл в Загрузках, малышка. Отправляй в Докс.',
     ],
     setup: onAttack({ remote: IN_DOWNLOADS, girls: EXPORTED }),
-    ...AT_EXPORT_BANNER,
+    ...AT_FILES,
     lines: [{
       emotion: 'sly',
-      ...AT_EXPORT_BANNER,
+      ...AT_FILES,
       text: [
         'Есть export.json. Тащи его в Докс — вкладка „Телеграм“, он теперь открыт.',
         'Выгрузили. Теперь в Докс его — перетащи на „Телеграм“ или жми кнопку.',
@@ -2502,6 +2510,7 @@ const ATTACK = chapter3b.map(({ id }) => id).filter((id) => !BEFORE_ATTACK.inclu
 const TG_CLEARED = ['tg-cleared', 'cache-found', 'cache-loaded', 'cache-analyze', 'cache-restore-ask', 'cache-restore'];
 const CACHE_LATER = {
   emotion: 'sly',
+  ...AT_FILES,
   text: [
     'Кэш телеги... запомни, вдруг пригодится.',
     'Ого, кэш телеги. Запомни, где лежит, — вдруг пригодится.',
@@ -2515,11 +2524,13 @@ const NOT_CLEARED = story.map(({ id }) => id).filter((id) => !TG_CLEARED.include
 const AFTER_RESTORE = CH3.slice(CH3.indexOf(TG_CLEARED.at(-1)) + 1);
 // Файл в кэше телеги: сам по себе — по имени, а пока ищем cache.tdb — подсказка на него
 const cacheFile = (text, hint) => [
-  { step: NOT_CLEARED, emotion: 'normal', text },
-  { step: TG_CLEARED, remind: 'tg-cleared', emotion: 'normal', text: hint },
+  { step: NOT_CLEARED, emotion: 'normal', ...AT_FILES, text },
+  { step: TG_CLEARED, remind: 'tg-cleared', emotion: 'normal', ...AT_FILES, text: hint },
 ];
 // Путь к кэшу (AppData → Telegram → tdata): «да-да, сюда» — только когда Сэнди уже сказала про AppData
-const TO_CACHE = { step: TG_CLEARED, remind: 'tg-cleared', emotion: 'happy' };
+const TO_CACHE = {
+  step: TG_CLEARED, remind: 'tg-cleared', emotion: 'happy', ...AT_FILES,
+};
 
 // Реакции Сэнди на каждую девочку и её второй аккаунт — только когда игрок открыл её чат (tg:open:<girl|alt>:<id>):
 // пока чат не открыт, Сэнди не знает, что там. queue — по очереди: текущую реплику не обрывают, ждут, пока она
@@ -2981,6 +2992,7 @@ export const comments = {
     {
       step: NOT_CLEARED,
       emotion: 'sly',
+      ...AT_FILES,
       text: ['AppData. Нормальные люди сюда не лезут. Мы — лезем.', 'Системная папка. Тут программы прячут свои секретики.'],
     },
     { ...TO_CACHE, text: ['Да-да, сюда. Дальше — Telegram.', 'Тепло! Теперь в Telegram.'] },
@@ -2989,6 +3001,7 @@ export const comments = {
     {
       step: NOT_CLEARED,
       emotion: 'sly',
+      ...AT_FILES,
       text: ['Папка телеги. Сесней и тут наследил.', 'Telegram... Ну-ка, что он тут хранит.'],
     },
     { ...TO_CACHE, text: ['Горячо. Теперь tdata.', 'Дальше — tdata, малышка.'] },
@@ -2997,6 +3010,7 @@ export const comments = {
     {
       step: NOT_CLEARED,
       emotion: 'sly',
+      ...AT_FILES,
       text: ['tdata — тут телега хранит всё самое вкусное.', 'tdata... Запомни это место, малышка.'],
     },
     { ...TO_CACHE, text: ['Почти! Внутри — cache.', 'Ещё чуть-чуть: папка cache.'] },
@@ -3007,6 +3021,7 @@ export const comments = {
     {
       step: AFTER_RESTORE,
       emotion: 'normal',
+      ...AT_FILES,
       text: ['Кэш телеги. Всё, что было, мы из него уже вытащили.', 'Тут уже всё выжато, малышка.'],
     },
   ],
@@ -3162,6 +3177,7 @@ export const comments = {
   // Документы
   'remote:doc:todo': {
     emotion: 'sly',
+    ...AT_DOC_TEXT,
     text: [
       '„Спрятать папку получше“? Поздно, мы уже тут.',
       'todo.txt. „НЕ забыть про 22.11“... Интересно, что у нас двадцать второго.',
@@ -3170,6 +3186,7 @@ export const comments = {
   },
   'remote:doc:passwords': {
     emotion: 'sly',
+    ...AT_DOC_TEXT,
     text: [
       'Хоть тут не дурак. Почти.',
       '„Пароли_НЕ_ОТКРЫВАТЬ“. Конечно открыли. Пусто.',
@@ -3203,6 +3220,7 @@ export const comments = {
     {
       step: BEFORE_CACHE,
       emotion: 'sly',
+      ...AT_FILES,
       text: [
         'cache.tdb... база кэша телеги. Запомни, вдруг пригодится.',
         'cache.tdb. Пока не трогаем, но место запомни.',
@@ -3212,6 +3230,7 @@ export const comments = {
     {
       step: TG_CLEARED,
       emotion: 'happy',
+      ...AT_FILES,
       text: [
         'Его — в дешифратор! Мышкой на вкладку или кнопкой сверху.',
         'Вот он, cache.tdb. Тащи на „Дешифратор“, малышка.',
@@ -3221,6 +3240,7 @@ export const comments = {
     {
       step: AFTER_RESTORE,
       emotion: 'normal',
+      ...AT_FILES,
       text: ['cache.tdb мы уже выпотрошили. Всё — в телеге.', 'Этот кэш своё отработал, малышка.'],
     },
   ],
@@ -3229,6 +3249,7 @@ export const comments = {
     {
       when: () => Boolean(loadState().honeypotTriggered),
       emotion: 'sly',
+      ...AT_DOC_TEXT,
       text: [
         'А вот и наш вайфай... Теперь понятно, почему нас развели. Приманка, жук.',
         'Вот он, вайфай-приманка. Пароля тут и не было — нас просто развели. Жук.',
@@ -3238,11 +3259,13 @@ export const comments = {
     {
       when: () => !loadState().honeypotTriggered,
       emotion: 'happy',
+      ...AT_DOC_TEXT,
       text: 'Блокнот на рабочем столе... Сесней, ты гений.',
     },
   ],
   'remote:dump:header': {
     emotion: 'normal',
+    ...AT_FILES,
     text: [
       'Тащи его мышкой на вкладку „Дешифратор“. Или жми кнопку сверху.',
       'Его — в дешифратор. Перетащи на вкладку, малышка.',
@@ -3273,6 +3296,7 @@ export const comments = {
   // Блокнот
   'remote:note:keys': {
     emotion: 'sly',
+    ...AT_NOTE_TEXT,
     text: [
       '„Ключи“. Серьёзно? Ну попробуй, вбей в дешифратор.',
       'Заметка „ключи“... Сесней, ну ты и... Попробуй, малышка.',
@@ -3283,6 +3307,7 @@ export const comments = {
   // «Кого бояться»: все семь пунктов — Бульбик под разными прозвищами, Аджика тоже (текст заметки — автора, data/notes.js)
   'remote:note:fear': {
     emotion: 'sly',
+    ...AT_NOTE_TEXT,
     text: [
       'Подожди... тут же весь список — это ты. Сесней боится только одного человека, малышка)',
       'Аджика, Император, Комиссар... У тебя больше титулов, чем у королевы',
@@ -3292,6 +3317,7 @@ export const comments = {
   },
   'remote:note:*': {
     emotion: 'normal',
+    ...AT_NOTE_TEXT,
     text: ['Скукота. Дальше.', 'Ничего интересного. Листай.', 'Мило. Но ключа тут нет.'],
   },
 
@@ -3778,6 +3804,7 @@ export const comments = {
   'remote:doc:readme': {
     step: AFTER_README,
     emotion: 'sly',
+    ...AT_DOC_TEXT,
     text: [
       '„Возвращайся в главное меню“. Помню-помню.',
       'Перечитываешь? Мило. Но нам в главное меню.',

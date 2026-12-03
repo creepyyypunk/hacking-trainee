@@ -44,7 +44,8 @@ const form = emptyForm();
 const scrolls = new Map(); // старый чат → { fromBottom, count }: где пролистали (px от низа) и сколько последних сообщений нарисовано
 const restored = new Set(); // чаты, которые идущая сцена уже восстановила
 let restoring = false;
-let keySeen = false;        // сообщение с ключом уже попадало на экран (tg:key:seen — один раз за открытие чата)
+let keySeen = false;        // сообщение с ключом уже увидели (tg:key:seen — один раз за открытие чата)
+let keyTimer = null;        // ключ в средней полосе чата: через T.keyHold — «увидели» (checkKey)
 // Глава 3, часть 2: выбор чатов для экспорта
 let picking = null;    // null — режим выключен; иначе Set отмеченных чатов
 let pickHint = '';
@@ -58,6 +59,7 @@ export function resetTelegram() {
   restored.clear();
   restoring = false;
   keySeen = false;
+  stopKeyTimer();
   picking = null;
   pickHint = '';
   exporting = false;
@@ -439,9 +441,9 @@ function fillChat(pane) {
       start = from;
     }
     remember();
-    checkKey(msgs);
+    checkKey();
   }, { passive: true });
-  checkKey(msgs);
+  checkKey();
 }
 
 // Сообщения с from по to (не включая) с разделителями дней; первое — всегда со своим днём
@@ -472,17 +474,36 @@ function prependMessages(msgs, chat, from, to) {
   msgs.scrollTop += msgs.scrollHeight - height;
 }
 
-// Ключ нашла, когда его сообщение показалось на экране (оно в середине «вики» — надо долистать вверх)
-function checkKey(msgs) {
-  if (keySeen || restoring || state.chat !== KEY_CHAT) return;
-  const key = msgs.querySelector('.tgm-msg.is-key');
-  if (!key) return;
+// Ключ нашла, когда его пузырь по-настоящему в поле зрения: центр — в средней полосе видимой области чата
+// (T.keyBand, 35–65% высоты) и держится там T.keyHold. У края или за краем — молчим. Зовётся при прокрутке
+// и отрисовке; таймер — через clock.js, по его концу положение проверяется ещё раз
+function keyInView() {
+  if (keySeen || restoring || state.chat !== KEY_CHAT) return false;
+  const msgs = winEl()?.querySelector('.tgm-msgs');
+  const key = msgs?.querySelector('.tgm-msg.is-key');
+  if (!key || !msgs.clientHeight) return false;
   const box = msgs.getBoundingClientRect();
   const rect = key.getBoundingClientRect();
-  if (rect.top < box.bottom && rect.bottom > box.top) {
+  const center = (rect.top + rect.height / 2 - box.top) / box.height;
+  return center >= T.keyBand[0] && center <= T.keyBand[1];
+}
+
+function checkKey() {
+  if (!keyInView()) {
+    stopKeyTimer();
+    return;
+  }
+  keyTimer ??= after(T.keyHold, () => {
+    keyTimer = null;
+    if (!keyInView()) return;
     keySeen = true;
     emit('tg:key:seen');
-  }
+  });
+}
+
+function stopKeyTimer() {
+  keyTimer?.();
+  keyTimer = null;
 }
 
 // Внизу чата: поле (неактивное), «аккаунт удалён» или — девочке, когда бот готов, — живое поле:
@@ -702,7 +723,7 @@ export function openChat(id) {
     const msgs = winEl()?.querySelector('.tgm-msgs');
     if (id === KEY_CHAT && msgs) {
       keySeen = false;
-      checkKey(msgs);
+      checkKey();
     }
     markRead(id);
     return;
@@ -711,6 +732,7 @@ export function openChat(id) {
   state.chat = id;
   state.at = null;
   keySeen = false;
+  stopKeyTimer();
   renderWin('telegram'); // ключ уже на экране (вернулась туда, где была) — tg:key:seen пошлёт сама отрисовка
   markRead(id);
   emit('tg:chat', { id, title: chat?.title, kind: chat?.kind ?? 'old' });

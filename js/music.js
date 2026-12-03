@@ -12,6 +12,9 @@ import { on } from './bus.js';
 import { getSettings, onSettings } from './settings.js';
 
 const MUSIC_DIR = new URL('../assets/music/', import.meta.url);
+// Какие файлы реально лежат в assets/music/. Остальные треки не запрашиваем вовсе: на хостинге каждый 404 —
+// красная строка в консоли. Положила новый трек — допиши его сюда
+const FILES = new Set(['main', 'remote', 'map', 'geranka', 'blackwall', 'letter']);
 export const FADE = 1500;    // обычная смена трека, мс
 const CACHE_SIZE = 3;        // сколько декодированных треков держать в памяти
 const LAYERS = ['blackwall', 'geranka', 'story']; // сверху вниз
@@ -19,7 +22,7 @@ const LAYERS = ['blackwall', 'geranka', 'story']; // сверху вниз
 const layers = { blackwall: null, geranka: null, story: null };
 const buffers = new Map();   // трек → AudioBuffer; порядок — от давно нужного к недавнему
 const loading = new Map();   // трек → промис загрузки
-const missing = new Set();   // файла нет или он битый
+const missing = new Set();   // файла нет (нет в FILES) или он битый
 const offsets = new Map();   // трек → где замолчал, с
 let wanted = null;           // какой трек должен играть сейчас (null — тишина)
 let current = null;          // { track, source, gain, startedAt, offset, duration } — играет (не затухает)
@@ -127,6 +130,10 @@ function load(track) {
 }
 
 async function fetchTrack(track) {
+  if (!FILES.has(track)) {
+    missing.add(track);
+    return null;
+  }
   try {
     const response = await fetch(new URL(`${track}.mp3`, MUSIC_DIR));
     if (!response.ok) throw new Error(response.status);
