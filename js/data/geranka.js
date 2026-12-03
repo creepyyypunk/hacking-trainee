@@ -16,7 +16,7 @@ export const HINT = 'Кого нельзя вписывать в цели гер
 //   sandy  — реакция Сэнди: { emotion, text: [варианты] }
 export const SPECIAL = [
   {
-    id: 'digits',
+    id: 'pudel',
     input: 'пудель',
     answer: 'Серьёзно? Пудель?', // TODO(автор)
     sandy: {
@@ -28,7 +28,7 @@ export const SPECIAL = [
     },
   },
   {
-    id: 'сесней',
+    id: 'sesnei',
     input: 'сесней',
     answer: 'Ну в целом...', // TODO(автор)
     sandy: {
@@ -36,6 +36,17 @@ export const SPECIAL = [
       text: [
         'Кое-кому всё-таки можно... Если будет исполнять.',
         'Кажется, он собой пренебрегает.',
+      ],
+    },
+  },
+    {
+    id: 'bulbika',
+    input: 'бульбика',
+    answer: 'Почти', // TODO(автор)
+    sandy: {
+      emotion: 'happy',
+      text: [
+        'В именительном, малышка)',
       ],
     },
   },

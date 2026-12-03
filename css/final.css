@@ -87,3 +87,8 @@
   color: var(--danger);
   font-size: 12px;
 }
+
+/* Эндгейм: «ЗА ЗАСЛОН» — обратно к письму */
+.final-box.is-beyond { border-color: rgb(229 72 77 / .35); }
+.final-box.is-beyond .final-title { color: var(--danger); }
+.final-go { width: 100%; }

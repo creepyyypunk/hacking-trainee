@@ -2,8 +2,12 @@
 // мастертула проваливается полосами в черноту, по краям — красно-белые помехи, по центру — письмо сеснея
 // «машинным кодом», которое расшифровывается строка за строкой. Сэнди тут своя (копия аватара и свой текст):
 // у неё свой сценарий — удивляется, ломается, читает машинный код, собирается обратно. Настоящая спрятана.
-// Сцена — blackwall:play (state.blackwall.phase: play), в конце — blackwall:done и «игра пройдена» в сохранении.
-// phase: done — сразу итог: письмо расшифровано, без помех и гула (повторное открытие игры).
+// Сцена — blackwall:play (state.blackwall.phase: play): письмо расшифровано — «игра пройдена» в сохранении, слой
+// остаётся (помехи по краям — тихо, фоном), Сэнди прощается, внизу — «Вернуться в мастертул» (blackwall:back);
+// кнопка появилась — blackwall:done.
+// phase: done — сразу итог: письмо расшифровано, тихие помехи, без гула, кнопка на месте.
+// Эндгейм: плашка «ЗА ЗАСЛОН» (final:beyond) — короткий провал в черноту и тот же итог; кнопка — обратно.
+// Настоящую Сэнди слой прячет сам и сам показывает, когда уходит.
 // Письмо и код получения — secrets.js, подписи — blackwallTexts в story.js, тайминги — BLACKWALL в final-config.js.
 
 import { emit, on } from '../bus.js';
@@ -12,11 +16,11 @@ import {
 } from '../clock.js';
 import { LETTER, PICKUP_CODE } from '../data/secrets.js';
 import { BLACKWALL as T } from '../final-config.js';
-import { eyesMarkup } from '../sandy.js';
+import { applyState as applySandy, eyesMarkup, showSandy } from '../sandy.js';
 import { play, startHum } from '../sound.js';
 import { saveState } from '../store.js';
 import { blackwallTexts as TEXT } from '../story.js';
-import { fillText } from '../text.js';
+import { fillText, toLine } from '../text.js';
 
 const defaults = () => ({
   phase: 'off', // off | play (идёт сцена) | done (письмо расшифровано)
@@ -32,33 +36,32 @@ let stopHum = null;
 let noise = 0;        // сила помех по краям, 0…1+
 let stopNoise = null;
 let stopFlicker = null;
+let entering = false; // идёт провал с плашки «ЗА ЗАСЛОН»
 
 export function initBlackwall() {
   on('blackwall:play', playScene);
+  on('final:beyond', enterAgain);
 }
 
 // ---------- Состояние ----------
 
 export const getStatus = () => state.phase;
+export const isOpen = () => Boolean(view) || entering;
 
 export function reset() {
   Object.assign(state, defaults());
-  stopHum?.(0);
-  stopHum = null;
-  stopNoise = null; // сами циклы остановил clock.stopAll
-  stopFlicker = null;
-  noise = 0;
-  view?.el.remove();
-  view = null;
+  entering = false;
+  unmount(); // сами циклы уже остановил clock.stopAll — повторная остановка ничего не ломает
   document.querySelectorAll('.bw-strips').forEach((el) => el.remove());
-  document.getElementById('screen-desktop').inert = false;
 }
 
-// blackwall — правка состояния. play — слой появится со сценой (её запускает сценарий), done — сразу итог
+// blackwall — правка состояния. play — слой появится со сценой (её запускает сценарий), done — сразу итог,
+// off — слоя нет
 export function applyState({ blackwall }) {
   if (!blackwall.phase || blackwall.phase === state.phase) return;
   state.phase = blackwall.phase;
   if (state.phase === 'done') showDone();
+  if (state.phase === 'off') unmount();
 }
 
 // ---------- Разметка ----------
@@ -82,7 +85,8 @@ function mount() {
         <article class="bw-letter" aria-live="polite"></article>
         <p class="bw-code" hidden></p>
       </div>
-    </div>`;
+    </div>
+    <button class="btn bw-back" id="bw-back" type="button" hidden>${TEXT.back}</button>`;
   document.body.append(el);
   document.getElementById('screen-desktop').inert = true;
 
@@ -102,9 +106,34 @@ function mount() {
     text: el.querySelector('.bw-text'),
     letter: el.querySelector('.bw-letter'),
     code: el.querySelector('.bw-code'),
+    back: el.querySelector('.bw-back'),
     lines: buildLetter(el.querySelector('.bw-letter')),
   };
+  view.back.addEventListener('click', goBack);
   setEmotion('normal');
+}
+
+// Слой убрать: помехи, гул, письмо. Главный экран снова живой
+function unmount() {
+  stopNoise?.();
+  stopNoise = null;
+  stopFlicker?.();
+  stopFlicker = null;
+  stopHum?.(0);
+  stopHum = null;
+  noise = 0;
+  view?.el.remove();
+  view = null;
+  document.getElementById('screen-desktop').inert = false;
+}
+
+// «Вернуться в мастертул»: слоя нет, настоящая Сэнди — обратно
+function goBack() {
+  if (!view || entering) return;
+  state.phase = 'off';
+  unmount();
+  showSandy();
+  emit('blackwall:back');
 }
 
 // Строка письма → ряды не длиннее rowChars (по словам). Ряды не переносятся: расшифровка ничего не сдвигает
@@ -159,9 +188,11 @@ function setEmotion(name) {
   view.eyes.innerHTML = eyesMarkup(name);
 }
 
-// ---------- Итог (повторное открытие) ----------
+// ---------- Итог: письмо расшифровано ----------
 
-function showDone() {
+// Без сцены: письмо открыто, помехи тихо по краям, Сэнди с последней репликой (или с text), кнопка на месте
+function showDone(text = TEXT.farewell.at(-1)) {
+  applySandy({ sandy: false });
   if (!view) mount();
   view.el.classList.add('is-calm');
   for (const line of view.lines) {
@@ -169,11 +200,38 @@ function showDone() {
     line.el.classList.add('is-done');
     for (const row of line.rows) paintRow(row, row.real.length);
   }
-  view.canvas.hidden = true;
-  setEmotion('happy');
+  noise = T.quietNoise;
+  if (!stopNoise) startNoise();
+  const { text: said, emotion } = toLine(text);
+  setEmotion(emotion ?? 'happy');
   view.say.hidden = false;
-  view.text.textContent = TEXT.end;
+  view.text.textContent = said;
   showCode();
+  view.back.hidden = false;
+}
+
+// Эндгейм: с плашки «ЗА ЗАСЛОН» — короткий провал в черноту, и письмо уже расшифровано
+async function enterAgain() {
+  if (isOpen()) return;
+  entering = true;
+  applySandy({ sandy: false });
+  showDone(TEXT.again);
+  view.stage.style.opacity = '0';
+  view.back.hidden = true;
+  await fallApart(T.againFall);
+  animate(view.stage, { opacity: [0, 1] }, { duration: T.appear, easing: 'ease-out' });
+  view.stage.style.opacity = '';
+  await wait(T.appear);
+  entering = false;
+  state.phase = 'done';
+  showBack();
+}
+
+function showBack() {
+  view.back.hidden = false;
+  animate(view.back, { opacity: [0, 1], transform: ['translate(-50%, 8px)', 'translate(-50%, 0)'] }, {
+    duration: 600, easing: 'ease-out',
+  });
 }
 
 function showCode() {
@@ -227,20 +285,30 @@ async function playScene() {
   stopFlicker = null;
   await wait(T.backPause);
 
-  // Сэнди собирается обратно
+  // Сэнди собирается обратно. Письмо прочитано — игра пройдена, даже если дальше перезагрузят
   await mendSandy();
   await type(TEXT.end);
+  saveState({ finished: true });
   showCode();
   if (!view.code.hidden) animate(view.code, { opacity: [0, 1] }, { duration: 900, easing: 'ease-out' });
   await calmDown();
 
+  // Слой остаётся: Сэнди прощается, потом — кнопка обратно в мастертул
+  await wait(T.farewellPause);
+  for (const [i, raw] of TEXT.farewell.entries()) {
+    if (i) await wait(T.farewellGap);
+    const { text, emotion } = toLine(raw);
+    setEmotion(emotion ?? 'happy');
+    await type(text);
+  }
+  await wait(T.buttonPause);
+  showBack();
   state.phase = 'done';
-  saveState({ finished: true });
   emit('blackwall:done');
 }
 
 // 1. Интерфейс режется на полосы: они дёргаются в стороны и проваливаются вниз. Под ними уже чернота
-async function fallApart() {
+async function fallApart(duration = T.fall) {
   const screen = document.getElementById('screen-desktop');
   const holder = document.createElement('div');
   holder.className = 'bw-strips';
@@ -271,7 +339,7 @@ async function fallApart() {
   for (const strip of strips) {
     const dir = Math.random() < 0.5 ? -1 : 1;
     const jerk = () => `${(8 + Math.random() * 40) * (Math.random() < 0.5 ? -1 : 1)}px`;
-    const delay = Math.random() * T.stagger;
+    const delay = Math.random() * T.stagger * (duration / T.fall);
     animate(strip, [
       { offset: 0, transform: 'none', filter: 'none', opacity: 1 },
       { offset: 0.12, transform: `translateX(${jerk()})` },
@@ -279,9 +347,9 @@ async function fallApart() {
       { offset: 0.36, transform: `translateX(${jerk()})` },
       { offset: 0.48, transform: `translate(${dir * 30}px, 2vh)`, filter: 'brightness(.8)', easing: 'cubic-bezier(.5, 0, .9, .4)' },
       { offset: 1, transform: `translate(${dir * (40 + Math.random() * 80)}px, 110vh)`, filter: 'brightness(0)', opacity: 0 },
-    ], { duration: T.fall - delay, delay, fill: 'forwards' });
+    ], { duration: duration - delay, delay, fill: 'forwards' });
   }
-  await wait(T.fall);
+  await wait(duration);
   holder.remove();
 }
 
@@ -483,7 +551,7 @@ async function mendSandy() {
   view.sandy.classList.remove('is-mending');
 }
 
-// Помехи и гул стихают, помехи останавливаются совсем
+// Гул стихает, помехи — до тихого фона (не гаснут совсем: слой остаётся с письмом)
 async function calmDown() {
   const from = noise;
   const start = now();
@@ -493,13 +561,10 @@ async function calmDown() {
   await new Promise((resolve) => {
     loop((time) => {
       const progress = Math.min(1, (time - start) / T.fadeOut);
-      noise = from * (1 - progress);
+      noise = from + (T.quietNoise - from) * progress;
       if (progress < 1) return true;
       resolve();
       return false;
     });
   });
-  stopNoise?.();
-  stopNoise = null;
-  view.canvas.hidden = true;
 }

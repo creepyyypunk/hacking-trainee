@@ -7,11 +7,13 @@ import {
   after, fastForward, now, stopAll,
 } from './clock.js';
 import * as desktop from './desktop.js';
+import { ENDGAME_REACTIONS } from './data/endgame.js';
 import * as effects from './effects.js';
 import * as intro from './intro.js';
 import * as blackwall from './modules/blackwall.js';
 import * as builder from './modules/builder.js';
 import * as decrypt from './modules/decrypt.js';
+import * as endgame from './modules/endgame.js';
 import * as final from './modules/final.js';
 import * as geranka from './modules/geranka.js';
 import * as girls from './modules/girls.js';
@@ -38,10 +40,10 @@ const QUEUE_RETRY = 300; // Сэнди занята сюжетом — пров�
 // вкладку, а вкладка из setup, открываясь, сворачивает стол. Атака девочек (girls) — до всех, кто рисует себя по ней.
 // Мини-игра ключа (keygame) — до дешифратора: он рисует её в своём окне.
 // Глава 4: плашка финала (final) — после desktop: видна она или нет, решают открытая вкладка и вид стола;
-// заслон (blackwall) — последним, поверх всего.
+// заслон (blackwall) — поверх всего; эндгейм (endgame, простой без действий) — последним.
 const MODULES = [
   effects, sandy, screens, intro, cards, map, phone, girls, scout, builder, keygame, decrypt, tgtool, geranka, remote,
-  desktop, final, blackwall,
+  desktop, final, blackwall, endgame,
 ];
 
 let current = null; // текущий шаг
@@ -68,15 +70,10 @@ export function startStory() {
   const jump = new URLSearchParams(location.search).get('step');
   if (jump && goTo(jump)) return;
 
-  // Игра пройдена (глава 4) — сразу финальная сцена, уже без помех
-  const ending = story.find((step) => step.ending);
-  if (loadState().finished && ending) {
-    play(ending);
-    return;
-  }
-
-  // Вход уже пройден — короткая версия, дальше с сохранённого места
-  play(savedIndex() === 0 ? story[0] : story.find((step) => step.aside));
+  // Вход уже пройден — короткая версия, дальше с сохранённого места.
+  // Игра пройдена (глава 4) — после неё сразу эндгейм (resumeStep)
+  const back = loadState().finished || savedIndex() > 0;
+  play(back ? story.find((step) => step.aside) : story[0]);
 }
 
 function savedIndex() {
@@ -87,8 +84,12 @@ function savedIndex() {
   return target ? story.indexOf(target) : story.length;
 }
 
-// С какого шага продолжать после «welcome back». Сценарий пройден — с последнего
-const resumeStep = () => story.slice(savedIndex()).find((step) => !step.intro) ?? story.at(-1);
+// С какого шага продолжать после «welcome back». Игра пройдена — с шага ending (эндгейм); сценарий пройден —
+// с последнего
+function resumeStep() {
+  const ending = loadState().finished && story.find((step) => step.ending);
+  return ending || (story.slice(savedIndex()).find((step) => !step.intro) ?? story.at(-1));
+}
 
 function nextOf(step) {
   if (step.aside) return resumeStep();
@@ -285,7 +286,7 @@ function applyPatch(fill) {
 // чего в состоянии нет, то не трогают (при прыжке перед этим был reset).
 const emptyState = () => ({
   tabs: {}, map: {}, phone: {}, scout: {}, builder: {}, remote: {}, decrypt: {}, girls: {}, geranka: {}, keygame: {},
-  final: {}, blackwall: {},
+  final: {}, blackwall: {}, endgame: {},
 });
 
 function buildState(step) {
@@ -350,9 +351,21 @@ const isHushed = (name) => (current?.lines ?? [])
 const fitsStep = ({ step, when }) => (!step || [step].flat().includes(current?.id)) && (!when || when());
 
 function findComment(name) {
+  if (current?.endgame) return findEndgame(name);
   const key = name in comments ? name : name.replace(/[^:]+$/, '*');
   const fitting = [comments[key] ?? []].flat().filter(fitsStep);
   return pick(fitting, key); // список каждый раз новый — помним по ключу
+}
+
+// Эндгейм (endgame у шага): сюжетные реакции молчат, вместо них — data/endgame.js. Ключ ищется с «*» вместо хвоста
+// по одному сегменту: map:open:station → map:open:* → map:*. Не нашлось — тишина; пустой массив — тоже тишина
+function findEndgame(name) {
+  const parts = name.split(':');
+  for (let i = parts.length; i > 0; i--) {
+    const key = i === parts.length ? name : `${parts.slice(0, i).join(':')}:*`;
+    if (key in ENDGAME_REACTIONS) return pick([ENDGAME_REACTIONS[key]].flat(), key);
+  }
+  return null;
 }
 
 // queue у реакции: такие идут по очереди — не чаще раза в QUEUE_GAP и только когда Сэнди не занята сюжетом

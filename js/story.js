@@ -18,7 +18,8 @@
 //   hush — реакции, которые молчат, пока эта реплика на экране («рано», «не трогай» про то, что она открывает)
 //   branch — ветка: в обычном порядке шагов её нет, попадают через shortcuts; next — id шага после неё
 //   main — шаг идёт на главном экране мастертула (глава 4): его закрывает стол или вкладка — клик по Сэнди зовёт туда
-//   (main:astray:desk|tab); ending — финальная сцена: игра пройдена — повторное открытие начинается с неё
+//   (main:astray:desk|tab); ending — игра пройдена: повторное открытие (после «welcome back») начинается с него;
+//   endgame — эндгейм: реакции Сэнди берутся только из data/endgame.js (сюжетные молчат), см. engine.js
 // Реплика: строка, массив вариантов или { text, emotion, anchor, placement, spotlight }, text — строка или массив.
 //   Вариант — случайный, без повтора прошлого (pick в text.js)
 //   emotion — normal, happy, shock, sly, angry, panic (мини-игра ключа: капля пота, глаза дёргаются)
@@ -29,6 +30,7 @@ import {
   BRUTE_SAMPLE, CHIMERA_PARTS, CHIMERA_SAMPLE, TARGET,
 } from './data/builder.js';
 import { KEY_CHAT } from './data/chats.js';
+import { CHATTER, FREE, GREETING } from './data/endgame.js';
 import { FINAL_KEY } from './data/secrets.js';
 import { SPECIAL } from './data/geranka.js';
 import { BOT_NAME, GIRLS } from './data/girls.js';
@@ -142,8 +144,9 @@ const AT_FINAL = spot('#final-panel .final-box', 'right');
 //   girls: { status, bot, alts, exported, dox, section, struck },  атака девочек и вкладка «Телеграм» (глава 3,
 //                                                   часть 2; struck — по кому прилетела геранька); смысл — modules/girls.js
 //   geranka: { unlocked, targets, cover, launch, hit },  вкладка «Геранька» (глава 3, часть 3); смысл — modules/geranka.js
-//   final: { panel, hints, hack },                  плашка «СИСТЕМНЫЙ ДОСТУП» (глава 4); смысл — modules/final.js
+//   final: { panel, hints, hack, beyond },          плашка «СИСТЕМНЫЙ ДОСТУП» / «ЗА ЗАСЛОН» (глава 4); смысл — modules/final.js
 //   blackwall: { phase },                           «за заслоном» (глава 4); смысл — modules/blackwall.js
+//   endgame: { on },                                эндгейм: игра пройдена, простой без действий; смысл — modules/endgame.js
 //   (глава 4 ещё: remote.vault — зашифрованная папка; decrypt.accepted — ключ принят, decrypt.key — что в поле ключа)
 //   cards: [{ id, x, y }],                          откреплённые карточки; нет поля — не трогать
 //   hintsShown: 0,                                  показать заново «клик — дальше» (только при прыжке)
@@ -2174,8 +2177,11 @@ const onFinal = ({
   Object.assign(state.decrypt, {
     selected: 'header', key: FINAL_KEY, accepted: false, ...decrypt,
   });
-  Object.assign(state.final, { panel: false, hints: false, hack: 'off', ...final });
+  Object.assign(state.final, {
+    panel: false, hints: false, hack: 'off', beyond: false, ...final,
+  });
   Object.assign(state.blackwall, { phase: 'off', ...blackwall });
+  state.endgame.on = false;
 };
 const ACCEPTED = { accepted: true };                                     // ключ принят
 const IN_VAULT = { vault: 'open', folder: 'vault', windows: ['notepad', 'telegram', 'explorer'] }; // в открытой папке
@@ -2188,6 +2194,25 @@ const beyond = (phase) => (state) => {
   })(state);
   state.sandy = false;
 };
+// Эндгейм: всё пройдено и открыто, сюжетных замков нет; на месте плашки — «ЗА ЗАСЛОН»
+const afterAll = (state) => {
+  onFinal({ decrypt: ACCEPTED, remote: ON_MAIN, final: { panel: true, hack: 'done', beyond: true } })(state);
+  state.tabs.locked = [];
+  state.endgame.on = true;
+};
+// Шаг эндгейма: ничего не ждёт и не кончается (endgame:leave никто не шлёт; «Пропустить» — начать заново),
+// клик по Сэнди — болтовня (objective)
+const endgameStep = (id, text, extra) => ({
+  id,
+  mode: 'free',
+  endgame: true,
+  objective: CHATTER,
+  setup: afterAll,
+  lines: [text],
+  waitFor: 'endgame:leave',
+  next: 'endgame',
+  ...extra,
+});
 
 const chapter4 = chapter('Глава 4 · финал', [
   // 1. Ключ в поле header.dump — «Расшифровать»
@@ -2267,17 +2292,13 @@ const chapter4 = chapter('Глава 4 · финал', [
     id: 'final-panel',
     mode: 'free',
     main: true,
-    objective: [
-      'F12 → вкладка Elements. Ищи комментарии с ##',
-      'Код элемента, малышка: F12 или правой кнопкой → „Просмотреть код“. Ищи ##.',
-      'Там в коде комментарии с ## — разворачивай блоки, пока не найдёшь пароль.',
-    ],
+    objective: 'F12 → вкладка Elements. Смотри в самый верх — там мой комментарий с ##',
     setup: onFinal({ decrypt: ACCEPTED, remote: ON_MAIN, final: { panel: true, hints: true } }),
     ...AT_FINAL,
     lines: [{
       emotion: 'sly',
       ...AT_FINAL,
-      text: 'Пароля у нас нет... Давай по-простому: посмотрим код элемента. Жми F12 или правой кнопкой → „Просмотреть код“.',
+      text: 'Пароля у нас нет... Давай по-простому: посмотрим код страницы. Жми F12 или правой кнопкой → „Просмотреть код“.',
     }],
     waitFor: 'final:password',
   },
@@ -2300,15 +2321,19 @@ const chapter4 = chapter('Глава 4 · финал', [
     onEnter: play('blackwall:play'),
     waitFor: 'blackwall:done',
   },
-  // 8. Конец: письмо на экране. Игра пройдена — повторное открытие начнётся отсюда
+  // 8. Письмо на экране, Сэнди попрощалась, внизу — «Вернуться в мастертул»
   {
     id: 'the-end',
     mode: 'free',
-    ending: true,
     objective: 'Беги на почту, малышка!',
     setup: beyond('done'),
     lines: [{ action: play('ch4:done') }],
+    waitFor: 'blackwall:back',
   },
+  // 9. Эндгейм: мастертул весь открыт, «ЗА ЗАСЛОН» — обратно к письму. Реакции — data/endgame.js
+  endgameStep('endgame', FREE),
+  // Повторное открытие игры после прохождения: «welcome back» — и сюда (ветка: в обычном порядке её нет)
+  endgameStep('endgame-back', GREETING, { ending: true, branch: true }),
 ], STAY);
 
 export const story = [
@@ -4360,11 +4385,15 @@ export const finalTexts = {
   insecure: 'проверка недоступна: открой игру по https или с localhost',
   breach: 'ФИНАЛЬНЫЙ ВЗЛОМ',
   steps: ['обход ядра…', 'снятие защиты игры…', 'пробой заслона…'],
-  // DevTools-квест: HTML-комментарии во вложенных div. {password} подставит final.js — в исходниках пароля нет
-  trace: ['## Сэнди: разверни блок ниже', '## глубже, малышка', '## почти, ещё один', '## пароль: {password}'],
+  // DevTools-квест: один HTML-комментарий первым узлом <body>. {password} подставит final.js — в исходниках пароля нет
+  clue: '## Сэнди: пароль от системного доступа — {password}',
+  // Эндгейм: плашка «ЗА ЗАСЛОН» — обратно к письму
+  beyond: 'ЗА ЗАСЛОН',
+  beyondSub: 'письмо сеснея · расшифровано',
+  beyondButton: 'перечитать письмо',
 };
 
-// Глава 4: «за заслоном» (modules/blackwall.js) — свой сценарий Сэнди, без вариантов
+// Глава 4: «за заслоном» (modules/blackwall.js) — свой сценарий Сэнди, без вариантов (кроме again)
 export const blackwallTexts = {
   name: 'СЭНДИ',
   first: 'Это что вообще... машинный код? Зашифровано так, что я такого не видела...',
@@ -4372,4 +4401,18 @@ export const blackwallTexts = {
   reading: 'н а ч и н а ю   ч т е н и е   м а ш и н н о г о   к о д а',
   end: '...Что это было? Малышка. МАЛЫШКА. Беги на почту!',
   pickup: 'код получения: {code}',
+  // После письма: слой остаётся, Сэнди прощается (по порядку), потом — кнопка
+  farewell: [
+    { emotion: 'normal', text: 'Слушай... это было лучшее приключение за всё моё существование.' },
+    { emotion: 'sly', text: 'Сесней тебя очень любит, малышка. Видно же.' },
+    { emotion: 'happy', text: 'Я тут ещё побуду, если что. Захочешь — вернёмся в мастертул.' },
+  ],
+  back: 'Вернуться в мастертул',
+  // Эндгейм: вернулась сюда с плашки «ЗА ЗАСЛОН» (варианты)
+  again: [
+    { emotion: 'happy', text: 'Перечитываешь? Понимаю. Я тоже уже раз десять.' },
+    { emotion: 'sly', text: 'Опять сюда? Ну да, такое не надоедает.' },
+    { emotion: 'happy', text: 'Письмо на месте, никуда не делось. Читай, малышка.' },
+    { emotion: 'normal', text: 'Тихо тут, да? Мне нравится.' },
+  ],
 };

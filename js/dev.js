@@ -9,6 +9,7 @@ import { getCurrent, goTo, skip } from './engine.js';
 import { getStatus as getBlackwallStatus } from './modules/blackwall.js';
 import { getStatus as getBuilderStatus } from './modules/builder.js';
 import { getStatus as getDecryptStatus } from './modules/decrypt.js';
+import { getStatus as getEndgameStatus } from './modules/endgame.js';
 import { getStatus as getFinalStatus } from './modules/final.js';
 import { getStatus as getGerankaStatus } from './modules/geranka.js';
 import { getStatus as getGirlsStatus } from './modules/girls.js';
@@ -268,7 +269,8 @@ function refresh() {
   setText(parts.decrypt, getDecryptStatus());
   setText(parts.girls, getGirlsStatus());
   setText(parts.geranka, getGerankaStatus());
-  setText(parts.final, `${getFinalStatus()} · заслон ${getBlackwallStatus()}${loadState().finished ? ' · пройдена' : ''}`);
+  setText(parts.final, `${getFinalStatus()} · заслон ${getBlackwallStatus()}${loadState().finished ? ' · пройдена' : ''}`
+    + ` · эндгейм ${getEndgameStatus()}`);
   setText(parts.sandy, MODES[mode]);
   setText(parts.stats, `${timers} / ${loops} / ${animations} / ${countListeners()}`);
   setText(parts.sound, isSoundEnabled() ? 'звук: вкл' : 'звук: выкл');

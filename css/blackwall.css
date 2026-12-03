@@ -39,16 +39,29 @@
 .bw-stage {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
-  padding: 48px 24px;
+  padding: 40px 24px 96px; /* снизу — место под «Вернуться в мастертул» */
 }
-.bw-column { position: relative; width: min(640px, 100%); }
+/* margin: auto — по центру, а не влезает — прокрутка с самого верха (у place-items: center верх обрезается) */
+.bw-column { position: relative; width: min(640px, 100%); margin: auto; }
+
+/* «Вернуться в мастертул» — внизу сцены */
+.bw-back {
+  position: absolute;
+  bottom: 28px;
+  left: 50%;
+  z-index: 2;
+  transform: translateX(-50%);
+  background: rgb(30 32 35 / .85);
+  font-family: var(--mono);
+  font-size: 13px;
+}
 
 /* ---------- Письмо ---------- */
 .bw-letter {
-  font: 400 15px/1.75 var(--mono);
+  font: 400 14px/1.7 var(--mono);
 }
 .bw-line + .bw-line { margin-top: 10px; }
 .bw-row {
