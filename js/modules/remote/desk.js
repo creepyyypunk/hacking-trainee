@@ -22,7 +22,9 @@ import {
   clampWindows, closeApp, focus, isBusy, isFocused, isWinOpen, isWinShown, minimizeApp, openApp,
   registerApp, render, resetCore, setDesk, setWinsBusy, state, syncWindows,
 } from './core.js';
-import { explorerApp, getScanView, resetExplorer } from './explorer.js';
+import {
+  explorerApp, getScanView, resetExplorer, showVaultIfPending,
+} from './explorer.js';
 import { icon } from './icons.js';
 import { docApp, docName, notepadApp } from './notepad.js';
 import {
@@ -91,7 +93,8 @@ export const getStatus = () => {
   if (!state.open) return 'нет';
   const windows = state.windows.join(', ') || '—';
   const tg = state.telegram ? ` · tg ${state.tg}/${state.history}${state.chat ? `/${state.chat}` : ''}` : '';
-  return `${VIEWS[state.view]} · окна: ${windows} · скан ${state.scan}${tg}`;
+  const vault = state.vault === 'locked' ? '' : ` · папка ${state.vault}`;
+  return `${VIEWS[state.view]} · окна: ${windows} · скан ${state.scan}${tg}${vault}`;
 };
 
 export function reset() {
@@ -235,6 +238,7 @@ function restore() {
   state.view = 'full';
   setView('full');
   clampWindows();
+  showVaultIfPending(); // глава 4: папка открывается у игрока на глазах
   emit('remote:restore');
 }
 
@@ -262,6 +266,7 @@ async function reconnect() {
   await crtOn(frame.el, T.reconnect);
   setBusy(false);
   connecting = false;
+  showVaultIfPending();
   emit('remote:reconnect');
 }
 

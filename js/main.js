@@ -5,8 +5,10 @@ import { isDev } from './config.js';
 import { initDesktop } from './desktop.js';
 import { startStory } from './engine.js';
 import { initIntro } from './intro.js';
+import { initBlackwall } from './modules/blackwall.js';
 import { initBuilder } from './modules/builder.js';
 import { initDecrypt } from './modules/decrypt.js';
+import { initFinal } from './modules/final.js';
 import { initGeranka } from './modules/geranka.js';
 import { initMap } from './modules/map.js';
 import { initPhone } from './modules/phone.js';
@@ -27,6 +29,8 @@ async function start() {
   initTelegramTool(); // до initCards: карточки докса восстанавливаются вместе с остальными
   initGeranka();
   initRemote();
+  initFinal();     // глава 4: плашка в рабочей области
+  initBlackwall(); // глава 4: заслон
   initCards();
   initSandy();
   initIntro();

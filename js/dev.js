@@ -6,8 +6,10 @@ import { closeAllCards, countCards } from './cards.js';
 import { getSpeed, getStats, setSpeed } from './clock.js';
 import { clampToScreen, makeDraggable } from './drag.js';
 import { getCurrent, goTo, skip } from './engine.js';
+import { getStatus as getBlackwallStatus } from './modules/blackwall.js';
 import { getStatus as getBuilderStatus } from './modules/builder.js';
 import { getStatus as getDecryptStatus } from './modules/decrypt.js';
+import { getStatus as getFinalStatus } from './modules/final.js';
 import { getStatus as getGerankaStatus } from './modules/geranka.js';
 import { getStatus as getGirlsStatus } from './modules/girls.js';
 import { getLayer, getProgress, getStation } from './modules/map.js';
@@ -18,7 +20,7 @@ import {
   beginScript, comment, compute, EMOTIONS, endScript, getMode, sayScript, setEmotion,
 } from './sandy.js';
 import { isSoundEnabled, setSoundEnabled } from './sound.js';
-import { clearProgress } from './store.js';
+import { clearProgress, loadState, saveState } from './store.js';
 import { mapTexts, story } from './story.js';
 
 const STORAGE_KEY = 'ht-dev'; // не с префиксом игры: ?reset панель не трогает
@@ -103,6 +105,7 @@ function build() {
         <dt>дешифратор</dt><dd data-part="decrypt"></dd>
         <dt>девочки</dt><dd data-part="girls"></dd>
         <dt>геранька</dt><dd data-part="geranka"></dd>
+        <dt>финал</dt><dd data-part="final"></dd>
         <dt>Сэнди</dt><dd data-part="sandy"></dd>
         <dt>живёт</dt><dd data-part="stats" title="таймеры / циклы / анимации / подписки"></dd>
       </dl>
@@ -115,6 +118,9 @@ function build() {
       <div class="dev-row">
         <button type="button" data-do="reset">сбросить прогресс</button>
         <button type="button" data-do="sound" data-part="sound"></button>
+      </div>
+      <div class="dev-row">
+        <button type="button" data-do="unfinish" title="снять «игра пройдена» и вернуться к плашке финала">сбросить финал</button>
       </div>
 
       <h2>шаги</h2>
@@ -208,6 +214,11 @@ const ACTIONS = {
     jump(story[0].id);
   },
   sound: () => setSoundEnabled(!isSoundEnabled()),
+  // Глава 4: «игра пройдена» снят — снова к плашке «СИСТЕМНЫЙ ДОСТУП»
+  unfinish() {
+    saveState({ finished: false });
+    jump('final-panel');
+  },
   emotion(name) {
     emotion = name;
     setEmotion(name);
@@ -257,6 +268,7 @@ function refresh() {
   setText(parts.decrypt, getDecryptStatus());
   setText(parts.girls, getGirlsStatus());
   setText(parts.geranka, getGerankaStatus());
+  setText(parts.final, `${getFinalStatus()} · заслон ${getBlackwallStatus()}${loadState().finished ? ' · пройдена' : ''}`);
   setText(parts.sandy, MODES[mode]);
   setText(parts.stats, `${timers} / ${loops} / ${animations} / ${countListeners()}`);
   setText(parts.sound, isSoundEnabled() ? 'звук: вкл' : 'звук: выкл');

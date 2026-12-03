@@ -17,7 +17,9 @@ const TEXT = remoteTexts.notepad;
 // Окно документа: doc:<id> ↔ id в DOCS
 export const docWin = (id) => `doc:${id}`;
 const docOf = (win) => win.slice(4);
-export const docName = (id) => FOLDERS.documents.items.find((item) => item.id === id).name;
+// Документ может лежать в любой папке: «Документы», открытая папка главы 4 (прочитай.txt)
+export const docName = (id) => Object.values(FOLDERS).flatMap((folder) => folder.items)
+  .find((item) => item.kind === 'doc' && item.id === id).name;
 
 // ---------- Заметки (с панели задач) ----------
 

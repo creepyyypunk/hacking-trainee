@@ -156,6 +156,52 @@ export function play(name) {
   }
 }
 
+// Гул за заслоном (глава 4): тихий низкий фон на всю сцену. Не ниже ~110 Гц — иначе динамики ноутбука его
+// не сыграют. Возвращает функцию «стихнуть» (fade — мс); звука нет — пустую функцию
+export function startHum() {
+  const audio = getContext();
+  if (!audio) return () => {};
+  const t = audio.currentTime;
+  const out = audio.createGain();
+  out.gain.setValueAtTime(0, t);
+  out.gain.linearRampToValueAtTime(0.2, t + 2.5);
+  const filter = audio.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 480;
+  filter.connect(out).connect(master);
+
+  // Две чуть расстроенные пилы — «биения», сверху мягкая квинта
+  const voices = [[110, 'sawtooth', 0.22], [110.6, 'sawtooth', 0.22], [165, 'triangle', 0.3]].map(([freq, type, volume]) => {
+    const osc = audio.createOscillator();
+    osc.type = type;
+    osc.frequency.value = freq;
+    const gain = audio.createGain();
+    gain.gain.value = volume;
+    osc.connect(gain).connect(filter);
+    osc.start(t);
+    return osc;
+  });
+  // Медленное «дыхание» громкости
+  const lfo = audio.createOscillator();
+  lfo.frequency.value = 0.17;
+  const depth = audio.createGain();
+  depth.gain.value = 0.05;
+  lfo.connect(depth).connect(out.gain);
+  lfo.start(t);
+
+  let stopped = false;
+  return (fade = 1500) => {
+    if (stopped) return;
+    stopped = true;
+    const now = audio.currentTime;
+    const end = now + fade / 1000;
+    out.gain.cancelScheduledValues(now);
+    out.gain.setValueAtTime(out.gain.value, now);
+    out.gain.linearRampToValueAtTime(0, end);
+    [...voices, lfo].forEach((osc) => osc.stop(end + 0.1));
+  };
+}
+
 // До первого действия пользователя Chrome звук не пустит: такие звуки пропускаем,
 // иначе они накопятся и сыграют все разом
 function getContext() {

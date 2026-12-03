@@ -22,6 +22,8 @@ const defaults = () => ({
   history: 'cleared', // переписки: cleared (история очищена) | restored (восстановлена из кэша)
   chat: null,         // открытый чат (id из data/chats)
   at: null,           // куда прокручен открытый чат: null — как пролистала сама (с начала), 'key' — к сообщению с ключом
+  // Глава 4: зашифрованная папка. locked | opening (ключ принят, анимация — как только папку видно) | open
+  vault: 'locked',
 });
 
 export const state = defaults();

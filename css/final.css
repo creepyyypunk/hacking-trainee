@@ -1,0 +1,89 @@
+/* Глава 4: плашка «СИСТЕМНЫЙ ДОСТУП» на главном экране мастертула (modules/final.js).
+   Лежит в рабочей области под окнами разделов и под удалённым столом; видна, только когда рабочую область видно */
+
+.final {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+/* Пока плашка на экране, «ВЫБЕРИ РАЗДЕЛ» не нужен */
+.workspace:has(> .final:not([hidden])) .workspace-empty { visibility: hidden; }
+
+.final-box {
+  position: relative;
+  width: min(420px, calc(100% - 48px));
+  padding: 22px 24px 18px;
+  background: var(--sheet);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-window);
+  box-shadow: 0 20px 60px rgb(0 0 0 / .45);
+  font-family: var(--mono);
+  pointer-events: auto;
+  animation: final-in calc(.5s * var(--time)) ease-out both;
+}
+@keyframes final-in {
+  from { opacity: 0; transform: translateY(8px) scale(.98); filter: blur(3px); }
+}
+
+.final-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  color: var(--dim);
+  font-size: 11px;
+  letter-spacing: .04em;
+}
+.final-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 8px rgb(229 72 77 / .6);
+  animation: final-blink calc(1.6s * var(--time)) ease-in-out infinite;
+}
+@keyframes final-blink { 50% { opacity: .35; } }
+
+.final-title {
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+.final-sub {
+  margin: 6px 0 18px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.final-form { display: flex; gap: 10px; }
+.final-input { flex: 1; min-width: 0; letter-spacing: .1em; }
+.final-btn { flex: none; padding: 0 18px; text-transform: lowercase; }
+.final-error { font-size: 12px; }
+
+/* «ФИНАЛЬНЫЙ ВЗЛОМ»: всё красное */
+.final-box.is-hack { border-color: rgb(229 72 77 / .55); box-shadow: 0 0 40px rgb(229 72 77 / .18), 0 20px 60px rgb(0 0 0 / .45); }
+.final-box.is-hack .final-title { color: var(--danger); }
+.final-box.is-hack .final-form { opacity: .35; }
+
+.final-run { margin-top: 4px; }
+.final-bar {
+  height: 2px;
+  overflow: hidden;
+  background: var(--border);
+  border-radius: 2px;
+}
+.final-fill {
+  height: 100%;
+  background: var(--danger);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.final-step {
+  min-height: 18px;
+  margin-top: 8px;
+  color: var(--danger);
+  font-size: 12px;
+}

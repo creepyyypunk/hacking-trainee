@@ -9,8 +9,10 @@ import {
 import * as desktop from './desktop.js';
 import * as effects from './effects.js';
 import * as intro from './intro.js';
+import * as blackwall from './modules/blackwall.js';
 import * as builder from './modules/builder.js';
 import * as decrypt from './modules/decrypt.js';
+import * as final from './modules/final.js';
 import * as geranka from './modules/geranka.js';
 import * as girls from './modules/girls.js';
 import * as keygame from './modules/keygame.js';
@@ -35,9 +37,11 @@ const QUEUE_RETRY = 300; // Сэнди занята сюжетом — пров�
 // Новый раздел — добавить сюда перед desktop. Стол (remote) — тоже до desktop: развернувшись, он закрывает
 // вкладку, а вкладка из setup, открываясь, сворачивает стол. Атака девочек (girls) — до всех, кто рисует себя по ней.
 // Мини-игра ключа (keygame) — до дешифратора: он рисует её в своём окне.
+// Глава 4: плашка финала (final) — после desktop: видна она или нет, решают открытая вкладка и вид стола;
+// заслон (blackwall) — последним, поверх всего.
 const MODULES = [
   effects, sandy, screens, intro, cards, map, phone, girls, scout, builder, keygame, decrypt, tgtool, geranka, remote,
-  desktop,
+  desktop, final, blackwall,
 ];
 
 let current = null; // текущий шаг
@@ -63,6 +67,13 @@ export const getCurrent = () => current;
 export function startStory() {
   const jump = new URLSearchParams(location.search).get('step');
   if (jump && goTo(jump)) return;
+
+  // Игра пройдена (глава 4) — сразу финальная сцена, уже без помех
+  const ending = story.find((step) => step.ending);
+  if (loadState().finished && ending) {
+    play(ending);
+    return;
+  }
 
   // Вход уже пройден — короткая версия, дальше с сохранённого места
   play(savedIndex() === 0 ? story[0] : story.find((step) => step.aside));
@@ -274,6 +285,7 @@ function applyPatch(fill) {
 // чего в состоянии нет, то не трогают (при прыжке перед этим был reset).
 const emptyState = () => ({
   tabs: {}, map: {}, phone: {}, scout: {}, builder: {}, remote: {}, decrypt: {}, girls: {}, geranka: {}, keygame: {},
+  final: {}, blackwall: {},
 });
 
 function buildState(step) {
@@ -391,18 +403,23 @@ on('*', (name) => {
 // Шаг идёт на столе сеснея (remote: true), а стола не видно
 const isAway = ({ remote: onRemote }) => Boolean(onRemote) && remote.isAway();
 
+// Глава 4: шаг идёт на главном экране мастертула (main: true), а плашки финала не видно — стол или вкладка закрывают
+const isOffMain = ({ main }) => Boolean(main) && !final.isShown();
+
 // ---------- Клик по аватару ----------
 
 // 0) особое действие шага (onAvatarClick, если игрок там, где идёт шаг);
 // а) печатается — допечатать; б) в очереди шага есть что-то дальше — к нему сразу (sandy.nudge);
-// в) иначе — напоминание, что делать (не на том слое / стол не виден — позвать туда)
+// в) иначе — напоминание, что делать (не на том слое / стол не виден / главный экран закрыт — позвать туда)
 on('sandy:click', () => {
   if (!running || !current) return;
   const astray = isAstray(current);
   const away = isAway(current);
-  if (current.onAvatarClick && !astray && !away) current.onAvatarClick(api);
+  const offMain = isOffMain(current);
+  if (current.onAvatarClick && !astray && !away && !offMain) current.onAvatarClick(api);
   else if (sandy.nudge()) return;
   else if (astray) emit(`map:astray:${current.layer}`, { layer: mapTexts.layers[current.layer] });
   else if (away) emit(`remote:astray:${remote.isOff() ? 'off' : 'mini'}`);
+  else if (offMain) emit(`main:astray:${final.hiddenBy()}`);
   else if (current.objective) sandy.comment(current.objective);
 });

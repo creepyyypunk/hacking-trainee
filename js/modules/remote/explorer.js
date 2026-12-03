@@ -3,9 +3,16 @@
 // Файлы для дешифратора (decrypt у элемента: header.dump после скана, cache.tdb после входа в Телеграм)
 // можно перетащить мышью на вкладку «Дешифратор» или в его зону загрузки — или нажать кнопку на плашке над списком.
 // Так же export.json (dox у элемента, глава 3) — на вкладку «Телеграм» или в зону загрузки «Докса».
+// Глава 4: ключ принят — зашифрованная папка открывается (state.vault: opening → open). Анимация — как только её
+// строку видно на экране (стол развёрнут, окно открыто): замок рассыпается, имя расшифровывается в «для_бульбика».
 
 import { emit } from '../../bus.js';
-import { FOLDERS, HOME_PATH, LOCKED, SIDEBAR } from '../../data/files.js';
+import { animate, wait } from '../../clock.js';
+import {
+  FOLDERS, HOME_PATH, LOCKED, SIDEBAR, VAULT,
+} from '../../data/files.js';
+import { decryptText } from '../../effects.js';
+import { VAULT_TIMING } from '../../final-config.js';
 import { createSmear } from '../../smear.js';
 import { play } from '../../sound.js';
 import { remoteTexts } from '../../story.js';
@@ -13,7 +20,9 @@ import { fillText } from '../../text.js';
 import { canSend, hasFile, sendToDecrypt } from '../decrypt.js';
 import { canSendDox, hasDoxFile, sendToDox } from '../dox.js';
 import { state as girls } from '../girls.js';
-import { openApp, render as renderWin, state } from './core.js';
+import {
+  closeApp, isWinOpen, openApp, render as renderWin, state,
+} from './core.js';
 import { docWin } from './notepad.js';
 import { icon } from './icons.js';
 
@@ -22,10 +31,12 @@ const DRAG_PX = 4; // дальше — это уже перетаскивани�
 
 let selectedId = null; // выделенная строка в текущей папке
 let photoTried = false; // уже пробовали открыть фото: первая попытка — своя реакция Сэнди (до перезагрузки)
+let unlocking = false;  // идёт анимация открытия папки (глава 4)
 
 export function resetExplorer() {
   selectedId = null;
   photoTried = false;
+  unlocking = false;
   dropGhost();
 }
 
@@ -43,7 +54,11 @@ const AFTER = {
   scan: () => state.scan === 'done',
   export: () => girls.exported,
 };
-const visibleItems = (id) => FOLDERS[id].items.filter((item) => !item.after || AFTER[item.after]());
+// Открытая ключом папка (глава 4) — обычная папка «для_бульбика» вместо зашифрованной
+const vaultOpen = () => state.vault === 'open';
+const visibleItems = (id) => FOLDERS[id].items
+  .filter((item) => !item.after || AFTER[item.after]())
+  .map((item) => (item.kind === 'locked' && vaultOpen() ? VAULT : item));
 
 // Куда файл можно отправить: поле элемента → { можно ли, уже там ли, отправить, куда бросать, подписи }
 const SENDS = {
@@ -102,7 +117,11 @@ function renderExplorer(body) {
   if (ready) root.querySelector('.fx-view').prepend(createBanner(sendOf(ready)));
   for (const item of items) list.append(createRow(item));
   if (!items.length) addText(list, 'p', 'fx-empty', TEXT.empty);
+  if (state.vault === 'opening' && isShown(root)) unlockVault(root);
 }
+
+// Видно на экране: стол развёрнут, окно не свёрнуто
+const isShown = (el) => el.isConnected && !el.closest('[hidden]');
 
 function fillPath(nav) {
   const chain = [];
@@ -120,7 +139,8 @@ function addCrumb(nav, name, target) {
 }
 
 function fillSide(nav) {
-  for (const id of SIDEBAR) {
+  for (const slot of SIDEBAR) {
+    const id = slot === LOCKED.id && vaultOpen() ? VAULT.id : slot; // открытая ключом — обычная папка
     const locked = id === LOCKED.id;
     const button = document.createElement('button');
     button.type = 'button';
@@ -228,8 +248,80 @@ function navigate(id) {
 }
 
 function openLocked() {
+  if (unlocking) return; // уже открывается
   play('error');
   openApp('locked');
+}
+
+// ---------- Глава 4: папка открывается ----------
+
+// Замок рассыпается осколками, смаз расшифровывается в имя, красный уходит. В конце — обычная папка (open).
+// Перерисовка посреди анимации покажет папку ещё запертой, а в конце — уже открытой
+async function unlockVault(root) {
+  if (unlocking) return;
+  unlocking = true;
+  const T = VAULT_TIMING;
+  const targets = [root.querySelector('.fx-item[data-kind="locked"]'), root.querySelector('.fx-side-item.is-locked')]
+    .filter(Boolean);
+  if (isWinOpen('locked')) closeApp('locked');
+  play('dot');
+  targets.forEach(crumble);
+  await wait(T.crumble);
+
+  play('key');
+  for (const el of targets) {
+    el.classList.remove('is-locked');
+    el.querySelector('.rd-icon')?.remove();
+    const holder = el.querySelector('.fx-name') ?? el;
+    holder.insertAdjacentHTML('afterbegin', icon('folder'));
+    animate(holder.querySelector('.rd-icon'), { opacity: [0, 1], transform: ['scale(.6)', 'none'] }, { duration: 260, easing: 'ease-out' });
+    const smear = el.querySelector('.smear');
+    const label = document.createElement('span');
+    label.className = el.matches('.fx-item') ? 'fx-label' : '';
+    smear?.replaceWith(label);
+    decryptText(label, FOLDERS.vault.title, T.name);
+  }
+  await wait(T.name + T.hold);
+
+  state.vault = 'open';
+  unlocking = false;
+  renderWin('explorer');
+  play('confirm');
+  emit('remote:vault:open');
+}
+
+// Осколки замка разлетаются от иконки, сама иконка гаснет
+function crumble(el) {
+  const T = VAULT_TIMING;
+  const svg = el.querySelector('.rd-icon');
+  el.classList.add('is-unlocking');
+  if (!svg) return;
+  const box = el.getBoundingClientRect();
+  const rect = svg.getBoundingClientRect();
+  const cx = rect.left - box.left + rect.width / 2;
+  const cy = rect.top - box.top + rect.height / 2;
+  for (let i = 0; i < T.shards; i++) {
+    const shard = document.createElement('span');
+    shard.className = 'fx-shard';
+    shard.style.left = `${cx + (Math.random() - 0.5) * rect.width * 0.6}px`;
+    shard.style.top = `${cy + (Math.random() - 0.5) * rect.height * 0.6}px`;
+    el.append(shard);
+    const angle = Math.random() * Math.PI * 2;
+    const far = 10 + Math.random() * 18;
+    const fly = animate(shard, {
+      transform: ['none', `translate(${Math.cos(angle) * far}px, ${Math.sin(angle) * far + 8}px) rotate(${Math.random() * 360}deg)`],
+      opacity: [1, 0],
+    }, { duration: T.crumble * (0.6 + Math.random() * 0.4), easing: 'cubic-bezier(.2, .7, .4, 1)', fill: 'forwards' });
+    fly.finished.then(() => shard.remove(), () => shard.remove());
+  }
+  animate(svg, { opacity: [1, 0], transform: ['none', 'scale(1.35)'], filter: ['none', 'blur(2px)'] }, {
+    duration: T.crumble * 0.5, easing: 'ease-in', fill: 'forwards',
+  });
+}
+
+// Стол снова на экране (развернули, переподключились): ждущая папка откроется у игрока на глазах
+export function showVaultIfPending() {
+  if (state.vault === 'opening' && !unlocking) renderWin('explorer');
 }
 
 function select(id) {

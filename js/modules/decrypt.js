@@ -10,6 +10,8 @@
 // Глава 3, часть 4: после гераньки «Расшифровать» запускает сцену decrypt:play:layers (короткий анализ слоёв,
 // decode: 'scan'), потом на месте вывода key.enc открывается мини-игра (decode: 'game', modules/keygame.js);
 // собрали все слои — decode: 'solved', ключ на экране. «Применить к папке» вписывает его в поле ключа header.dump.
+// Глава 4: FINAL_KEY в поле header.dump и «Расшифровать» — «ключ принят» (accepted), событие decrypt:key:final;
+// папку на столе открывает сценарий (state.remote.vault). key в setup — что вписано в поле ключа header.dump.
 
 import { emit, on } from '../bus.js';
 import { animate, wait } from '../clock.js';
@@ -36,6 +38,7 @@ const defaults = () => ({
   // Расшифровка ключа: off | running (идёт) | cut (прервана — глава 3, часть 2) |
   // scan (анализ слоёв) | game (мини-игра) | solved (ключ получен — глава 3, часть 4)
   decode: 'off',
+  accepted: false, // глава 4: ключ от папки принят (поле ключа header.dump гаснет)
 });
 const GAME = ['game', 'solved']; // вместо вывода key.enc — мини-игра или её итог
 
@@ -86,7 +89,8 @@ export const getStatus = () => {
   const mark = (id) => (state.restored.includes(id) ? ' ✓✓' : state.analyzed.includes(id) ? ' ✓' : '');
   const files = state.files.map((id) => `${id}${mark(id)}`).join(', ') || '—';
   const decode = state.decode === 'game' ? ` · обход: ${keygame.getStatus()}` : DECODES[state.decode] ?? '';
-  return `${files}${state.running ? ' · анализ' : ''}${state.restoring ? ' · восстановление' : ''}${decode}`;
+  const accepted = state.accepted ? ' · ключ принят' : '';
+  return `${files}${state.running ? ' · анализ' : ''}${state.restoring ? ' · восстановление' : ''}${decode}${accepted}`;
 };
 
 export const hasFile = (id) => state.files.includes(id);
@@ -104,9 +108,18 @@ export function reset() {
   keyOk = false;
 }
 
-// decrypt — правка состояния: чего в ней нет, остаётся как было
-export function applyState({ decrypt }) {
-  if (!Object.keys(decrypt).length) return;
+// decrypt — правка состояния: чего в ней нет, остаётся как было. key — что вписано в поле ключа header.dump
+export function applyState({ decrypt: { key, ...decrypt } }) {
+  const keyChanged = key !== undefined && key !== keyValue;
+  if (keyChanged) {
+    keyValue = key ?? '';
+    keyHint = '';
+    keyOk = false;
+  }
+  if (!Object.keys(decrypt).length) {
+    if (keyChanged) view?.render();
+    return;
+  }
   const before = JSON.stringify(state);
   const decodeWas = state.decode;
   Object.assign(state, structuredClone(decrypt));
@@ -119,7 +132,7 @@ export function applyState({ decrypt }) {
     decodeLines = CUT_LINES;
     decodeFill = CUT_LINES / DECODE_LOG.length;
   }
-  if (JSON.stringify(state) !== before) view?.render();
+  if (keyChanged || JSON.stringify(state) !== before) view?.render();
 }
 
 // Файл со стола — сюда: окно открывается, файл выбран
@@ -510,6 +523,16 @@ function addKeyForm(box) {
     <p class="field-error" aria-live="polite"></p>`;
   const input = form.querySelector('input');
   const error = form.querySelector('.field-error');
+  // Глава 4: ключ уже принят — поле и кнопка гаснут, под ними «ключ принят»
+  if (state.accepted) {
+    input.value = FINAL_KEY;
+    input.disabled = true;
+    form.querySelector('button').disabled = true;
+    error.textContent = TEXT.key.accepted;
+    error.classList.add('is-ok');
+    box.append(form);
+    return;
+  }
   input.value = keyValue;
   error.textContent = keyHint;
   error.classList.toggle('is-ok', keyOk);
@@ -529,18 +552,19 @@ function addKeyForm(box) {
   box.append(form);
 }
 
-// Настоящий ключ — из мини-игры (FINAL_KEY): «подходит» и событие decrypt:key:final, что дальше — глава 4.
-// Любой другой — неверный
+// Настоящий ключ — из мини-игры (FINAL_KEY): «ключ принят» и событие decrypt:key:final — папку на столе
+// открывает сценарий (глава 4). Любой другой — неверный
 function tryKey(form, input, error) {
+  if (state.accepted) return;
   const key = input.value.trim().toUpperCase().replace(/\s/g, '');
   if (key === FINAL_KEY) {
-    keyHint = TEXT.key.fits;
+    keyValue = FINAL_KEY;
+    keyHint = '';
     keyOk = true;
-    error.textContent = keyHint;
-    error.classList.add('is-ok');
-    input.setAttribute('aria-invalid', 'false');
+    state.accepted = true;
+    view?.render();
     play('confirm');
-    emit('decrypt:key:final'); // TODO(глава 4): папка открывается
+    emit('decrypt:key:final');
     return;
   }
   keyHint = key ? TEXT.key.wrong : TEXT.key.empty;

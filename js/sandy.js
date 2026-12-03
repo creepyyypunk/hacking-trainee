@@ -782,9 +782,14 @@ export function setEmotion(name = 'normal') {
     $('sandy-eyes').innerHTML = SCANNER;
     return;
   }
-  const [left, right = left.map((row) => [...row].reverse().join(''))] = EYES[name] ?? EYES.normal;
   $('sandy').dataset.emotion = name;
-  $('sandy-eyes').innerHTML = eyeRects(left, 4) + eyeRects(right, 13);
+  $('sandy-eyes').innerHTML = eyesMarkup(name);
+}
+
+// Глаза эмоции разметкой SVG (для копий аватара — Сэнди за заслоном, глава 4)
+export function eyesMarkup(name = 'normal') {
+  const [left, right = left.map((row) => [...row].reverse().join(''))] = EYES[name] ?? EYES.normal;
+  return eyeRects(left, 4) + eyeRects(right, 13);
 }
 
 function eyeRects(rows, x0) {

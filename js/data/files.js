@@ -5,12 +5,14 @@
 //   kind: folder (id — ключ папки в FOLDERS), locked (зашифрованная папка),
 //         game (ярлык), image, video, doc (.txt → Блокнот), download, cache, tdb (cache.tdb), dump (header.dump),
 //         json (export.json)
+//   Зашифрованная папка (locked) после ключа (глава 4) — обычная папка vault «для_бульбика»: state.remote.vault
 //   after: 'scan' — появляется только после скана зашифрованной папки; 'export' — после экспорта чатов (глава 3)
 //   decrypt — id в DECRYPT_FILES: файл можно отправить в дешифратор (перетащить или кнопкой), когда это позволяет сюжет
 //   dox — файл можно отправить в Докс (вкладка «Телеграм» мастертула, глава 3)
 // Клик по файлу — событие remote:<kind>:<id>, реакции Сэнди — в comments (story.js).
 
 import { KEY_MESSAGE } from './chats.js';
+import { README_TEXT } from './secrets.js';
 
 // Боковая панель проводника, сверху вниз
 export const SIDEBAR = ['root', 'games', 'photos', 'videos', 'downloads', 'documents', 'appdata', 'locked'];
@@ -116,14 +118,26 @@ export const FOLDERS = {
       { id: 'cache-1', kind: 'cache', name: 'cache_0002.bin', type: 'Файл «BIN»', size: '8 МБ', date: '30.11.2024 22:11' },
     ],
   },
+  // Глава 4: бывшая зашифрованная папка, открытая ключом. Вход в неё — только через строку locked в «sesnei»
+  vault: {
+    title: 'для_бульбика',
+    parent: 'root',
+    items: [
+      { id: 'readme', kind: 'doc', name: 'прочитай.txt', type: 'Текстовый документ', size: '1 КБ', date: '22.11.2024 00:00' },
+    ],
+  },
 };
 
 // Зашифрованная папка: имени нет (на его месте смаз), длина смаза — как у «███████»
 export const LOCKED = { id: 'locked', smear: 7, type: 'Папка (зашифрована)', size: '—' };
+// Она же, открытая ключом (глава 4): строка-папка, ведёт в FOLDERS.vault
+export const VAULT = { id: 'vault', kind: 'folder', date: '22.11.2024 00:00' };
 
-// Документы из «Документов» — открываются в Блокноте.
+// Документы из «Документов» (и записка из открытой папки) — открываются в Блокноте.
 // TODO(автор): тексты — черновики, можно переписать
 export const DOCS = {
+  // Глава 4: записка в папке «для_бульбика» — текст в secrets.js
+  readme: { text: README_TEXT },
   todo: {
     text: [
       '— купить корм коту',

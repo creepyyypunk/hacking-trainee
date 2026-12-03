@@ -17,6 +17,8 @@
 //   (у реплики) onStart(api) — разблокировка, о которой она говорит: в момент начала печати (см. unlock);
 //   hush — реакции, которые молчат, пока эта реплика на экране («рано», «не трогай» про то, что она открывает)
 //   branch — ветка: в обычном порядке шагов её нет, попадают через shortcuts; next — id шага после неё
+//   main — шаг идёт на главном экране мастертула (глава 4): его закрывает стол или вкладка — клик по Сэнди зовёт туда
+//   (main:astray:desk|tab); ending — финальная сцена: игра пройдена — повторное открытие начинается с неё
 // Реплика: строка, массив вариантов или { text, emotion, anchor, placement, spotlight }, text — строка или массив.
 //   Вариант — случайный, без повтора прошлого (pick в text.js)
 //   emotion — normal, happy, shock, sly, angry, panic (мини-игра ключа: капля пота, глаза дёргаются)
@@ -27,6 +29,7 @@ import {
   BRUTE_SAMPLE, CHIMERA_PARTS, CHIMERA_SAMPLE, TARGET,
 } from './data/builder.js';
 import { KEY_CHAT } from './data/chats.js';
+import { FINAL_KEY } from './data/secrets.js';
 import { SPECIAL } from './data/geranka.js';
 import { BOT_NAME, GIRLS } from './data/girls.js';
 import { KEYGAME, KEYGAME_TIMING } from './remote-config.js';
@@ -113,6 +116,14 @@ const AT_TG_APP = viaPill('.tgm-list, #rd-app-telegram', 'left');
 const AT_KG = spot('#tab-decrypt:not(.is-active), .kg-side', 'right');
 const AT_KG_HELP = spot('#tab-decrypt:not(.is-active), #keygame-help', 'right');
 const AT_KG_APPLY = spot('#tab-decrypt:not(.is-active), #keygame-apply', 'bottom');
+// Глава 4: папка на столе (свёрнут — плашка), записка, плашка «СИСТЕМНЫЙ ДОСТУП»
+const AT_VAULT = viaPill([
+  '.fx-side-item[data-id="locked"]', '.fx-side-item[data-id="vault"]', '.fx-item[data-id="locked"]',
+  '.fx-item[data-id="vault"]', '#rd-app-explorer',
+].join(', '));
+const AT_README = viaPill('.fx-item[data-id="readme"]');
+const AT_README_DOC = viaPill('.rw[data-app="doc:readme"]', 'left');
+const AT_FINAL = spot('#final-panel .final-box', 'right');
 
 // ---------- Состояния для setup ----------
 // state: {
@@ -123,13 +134,17 @@ const AT_KG_APPLY = spot('#tab-decrypt:not(.is-active), #keygame-apply', 'bottom
 //   scout: { status, open, fields, tried },         окно «Разведчик»; смысл — modules/scout.js
 //   builder: { section, chimera, build, honeypot, brute, bruteForm, bruteTried, bruteHint },  смысл — builder-core.js
 //   phone: { status, forward, sms, toast },         доксер-телефон (глава 3); смысл — modules/phone.js
-//   remote: { open, view, windows, folder, note, photo, scan, telegram, tg, history, chat },
+//   remote: { open, view, windows, folder, note, photo, scan, telegram, tg, history, chat, at, vault },
 //                                                   стол сеснея и Телеграм на нём; смысл — modules/remote/core.js
-//   decrypt: { files, selected, analyzed, running, restoring, restored, decode },  дешифратор; смысл — modules/decrypt.js
+//   decrypt: { files, selected, analyzed, running, restoring, restored, decode, accepted, key },
+//                                                   дешифратор; смысл — modules/decrypt.js
 //   keygame: { fails },                             мини-игра ключа (глава 3, часть 4); смысл — modules/keygame.js
 //   girls: { status, bot, alts, exported, dox, section, struck },  атака девочек и вкладка «Телеграм» (глава 3,
 //                                                   часть 2; struck — по кому прилетела геранька); смысл — modules/girls.js
 //   geranka: { unlocked, targets, cover, launch, hit },  вкладка «Геранька» (глава 3, часть 3); смысл — modules/geranka.js
+//   final: { panel, hints, hack },                  плашка «СИСТЕМНЫЙ ДОСТУП» (глава 4); смысл — modules/final.js
+//   blackwall: { phase },                           «за заслоном» (глава 4); смысл — modules/blackwall.js
+//   (глава 4 ещё: remote.vault — зашифрованная папка; decrypt.accepted — ключ принят, decrypt.key — что в поле ключа)
 //   cards: [{ id, x, y }],                          откреплённые карточки; нет поля — не трогать
 //   hintsShown: 0,                                  показать заново «клик — дальше» (только при прыжке)
 // }
@@ -2140,13 +2155,165 @@ const chapter3d = chapter('Глава 3 · часть 4 · ключ', [
       },
       { action: play('ch3:done') },
     ],
-    waitFor: 'ch4:start', // TODO(глава 4): финал начинается тут
+    // «Применить к папке» вписал ключ в header.dump — глава 4. Вписала сама и уже приняли — сразу к папке
+    waitFor: 'keygame:apply:field',
+    shortcuts: { 'keygame:apply:saved': 'folder-key', 'decrypt:key:final': 'vault-open' },
+  },
+], STAY);
+
+// ---------- Глава 4: финал ----------
+
+// Ключ получен (глава 3 пройдена). tab — открытая вкладка (стол тогда свёрнут); remote, decrypt — правки стола и
+// дешифратора; final — плашка «СИСТЕМНЫЙ ДОСТУП»; blackwall — заслон. Ключ уже вписан в поле header.dump
+const onFinal = ({
+  tab, remote, decrypt, final, blackwall,
+} = {}) => (state) => {
+  inKeygame('solved')(state);
+  state.tabs.open = tab ?? null;
+  Object.assign(state.remote, { view: tab ? 'mini' : 'full', vault: 'locked', ...remote });
+  Object.assign(state.decrypt, {
+    selected: 'header', key: FINAL_KEY, accepted: false, ...decrypt,
+  });
+  Object.assign(state.final, { panel: false, hints: false, hack: 'off', ...final });
+  Object.assign(state.blackwall, { phase: 'off', ...blackwall });
+};
+const ACCEPTED = { accepted: true };                                     // ключ принят
+const IN_VAULT = { vault: 'open', folder: 'vault', windows: ['notepad', 'telegram', 'explorer'] }; // в открытой папке
+const READ = { ...IN_VAULT, windows: [...IN_VAULT.windows, 'doc:readme'] }; // записка открыта
+const ON_MAIN = { ...READ, view: 'mini' };                               // стол свёрнут: видно главный экран
+// За заслоном настоящей Сэнди нет — там своя
+const beyond = (phase) => (state) => {
+  onFinal({
+    decrypt: ACCEPTED, remote: ON_MAIN, final: { panel: true, hack: 'done' }, blackwall: { phase },
+  })(state);
+  state.sandy = false;
+};
+
+const chapter4 = chapter('Глава 4 · финал', [
+  // 1. Ключ в поле header.dump — «Расшифровать»
+  {
+    id: 'folder-key',
+    mode: 'free',
+    objective: [
+      'Жми „Расшифровать“ под ключом, малышка.',
+      'Ключ в поле. „Расшифровать“ — и папка наша.',
+      'Осталось нажать „Расшифровать“. Давай, Бульбик.',
+    ],
+    setup: onFinal({ tab: 'decrypt' }),
+    ...AT_KEY,
+    waitFor: 'decrypt:key:final',
+  },
+  // 2. Ключ принят — папка на столе открывается, как только её видно
+  {
+    id: 'vault-open',
+    mode: 'free',
+    remote: true,
+    objective: [
+      'Разверни стол — и в проводник. Папка теперь открыта.',
+      'Проводник сеснея, малышка. Та самая папка.',
+      'Папка больше не красная — жми на неё.',
+    ],
+    setup: onFinal({ tab: 'decrypt', decrypt: ACCEPTED, remote: { vault: 'opening' } }),
+    ...AT_VAULT,
+    lines: [{
+      emotion: 'happy',
+      ...AT_VAULT,
+      text: [
+        'Папка открылась! Пошли глянем, что там.',
+        'Всё, она открыта. Бегом к сеснею в проводник, малышка!',
+      ],
+    }],
+    waitFor: 'remote:folder:vault',
+  },
+  // 3. В папке один файл
+  {
+    id: 'vault-inside',
+    mode: 'free',
+    remote: true,
+    objective: ['Открывай „прочитай.txt“, малышка.', 'Один файл. „прочитай.txt“. Ну, читаем.'],
+    setup: onFinal({ decrypt: ACCEPTED, remote: IN_VAULT }),
+    ...AT_README,
+    lines: [{
+      emotion: 'sly',
+      ...AT_README,
+      text: [
+        '„для_бульбика“... Это тебе, малышка. Там один файл — открывай.',
+        'Папка для тебя. Ну конечно. Открывай „прочитай.txt“.',
+      ],
+    }],
+    waitFor: 'remote:doc:readme',
+  },
+  // 4. Записка: «возвращайся в главное меню» — с репликой на главном экране появляется плашка
+  {
+    id: 'readme-open',
+    mode: 'free',
+    objective: [
+      'Сверни стол — посмотрим, что там в главном меню.',
+      'Главное меню — это мастертул. Сверни стол, малышка.',
+      'Сворачивай стол сеснея. Глянем, что он там нам оставил.',
+    ],
+    setup: onFinal({ decrypt: ACCEPTED, remote: READ }),
+    ...AT_README_DOC,
+    lines: [{
+      emotion: 'shock',
+      ...AT_README_DOC,
+      text: 'В главное меню? Это он про мастертул, что ли?',
+      onStart: unlock((state) => { state.final.panel = true; }),
+    }],
+    waitFor: 'final:shown',
+  },
+  // 5. Плашка «СИСТЕМНЫЙ ДОСТУП»: пароль спрятан в коде страницы (комментарии — только на этом шаге)
+  {
+    id: 'final-panel',
+    mode: 'free',
+    main: true,
+    objective: [
+      'F12 → вкладка Elements. Ищи комментарии с ##',
+      'Код элемента, малышка: F12 или правой кнопкой → „Просмотреть код“. Ищи ##.',
+      'Там в коде комментарии с ## — разворачивай блоки, пока не найдёшь пароль.',
+    ],
+    setup: onFinal({ decrypt: ACCEPTED, remote: ON_MAIN, final: { panel: true, hints: true } }),
+    ...AT_FINAL,
+    lines: [{
+      emotion: 'sly',
+      ...AT_FINAL,
+      text: 'Пароля у нас нет... Давай по-простому: посмотрим код элемента. Жми F12 или правой кнопкой → „Просмотреть код“.',
+    }],
+    waitFor: 'final:password',
+  },
+  // 6. «ФИНАЛЬНЫЙ ВЗЛОМ»
+  {
+    id: 'final-hack',
+    mode: 'free',
+    objective: ['Ломаем... держись, малышка.', 'Тихо. Самое главное.'],
+    setup: onFinal({ decrypt: ACCEPTED, remote: ON_MAIN, final: { panel: true, hack: 'running' } }),
+    ...AT_FINAL,
+    onEnter: play('final:play:hack'),
+    waitFor: 'final:cracked',
+  },
+  // 7. За заслоном: письмо машинным кодом. Свой сценарий — modules/blackwall.js
+  {
+    id: 'blackwall',
+    mode: 'free',
+    objective: 'Смотри, малышка.',
+    setup: beyond('play'),
+    onEnter: play('blackwall:play'),
+    waitFor: 'blackwall:done',
+  },
+  // 8. Конец: письмо на экране. Игра пройдена — повторное открытие начнётся отсюда
+  {
+    id: 'the-end',
+    mode: 'free',
+    ending: true,
+    objective: 'Беги на почту, малышка!',
+    setup: beyond('done'),
+    lines: [{ action: play('ch4:done') }],
   },
 ], STAY);
 
 export const story = [
   ...intro, ...tour, ...chapter1A, ...chapter1B, ...chapter1C, ...chapter2, ...chapter3, ...chapter3b, ...chapter3c,
-  ...chapter3d,
+  ...chapter3d, ...chapter4,
 ];
 
 // Шаги, на которых нужна разведка / Химера
@@ -2191,7 +2358,14 @@ const NOT_BRUTE = {
 // Глава 2: шаги после встречи с зашифрованной папкой
 const BEFORE_BRUTE = ['brute-open', 'brute-form', 'brute-filled', 'brute-tried-rockyou', 'brute-tried-two'];
 const CH3 = [...chapter3, ...chapter3b, ...chapter3c].map(({ id }) => id);
-const AFTER_SCAN = ['dump-ready', 'decrypt-ready', 'decrypt-analyze', 'decrypt-key', 'notepad-open', 'gift-note', ...CH3];
+const AFTER_SCAN = ['dump-ready', 'decrypt-ready', 'decrypt-analyze', 'decrypt-key', 'notepad-open', 'gift-note', ...CH3,
+  ...chapter3d.map(({ id }) => id), 'folder-key'];
+// Глава 4: ключ уже у нас (мини-игра пройдена) — «неверный ключ» звучит по-другому
+const KEY_KNOWN = ['key-done', 'folder-key'];
+const KEY_UNKNOWN = story.map(({ id }) => id).filter((id) => !KEY_KNOWN.includes(id));
+// Глава 4: папку и записку ждёт сюжет — на этих шагах реакции по названию молчат
+const AFTER_VAULT = chapter4.map(({ id }) => id).filter((id) => !['folder-key', 'vault-open'].includes(id));
+const AFTER_README = AFTER_VAULT.filter((id) => id !== 'vault-inside');
 
 // Глава 3: до неё; до входа в Телеграм; вошли, а история ещё очищена
 const BEFORE_CH3 = [...chapter1A, ...chapter1B, ...chapter1C, ...chapter2].map(({ id }) => id);
@@ -3036,16 +3210,31 @@ export const comments = {
   },
 
   // Дешифратор: ключ
-  'decrypt:key:wrong': {
-    emotion: 'normal',
-    ...AT_KEY,
-    text: [
-      'Неверный. Наугад его не подберёшь.',
-      'Мимо. Ключ где-то лежит, ищи.',
-      'Не-а. Сесней не настолько прост.',
-      'Неверный ключ. Его надо найти, а не угадать.',
-    ],
-  },
+  'decrypt:key:wrong': [
+    {
+      step: KEY_UNKNOWN,
+      emotion: 'normal',
+      ...AT_KEY,
+      text: [
+        'Неверный. Наугад его не подберёшь.',
+        'Мимо. Ключ где-то лежит, ищи.',
+        'Не-а. Сесней не настолько прост.',
+        'Неверный ключ. Его надо найти, а не угадать.',
+      ],
+    },
+    // Глава 4: ключ у нас — его просто испортили в поле
+    {
+      step: KEY_KNOWN,
+      emotion: 'sly',
+      ...AT_KEY,
+      text: [
+        'Не тот. Ключ же у нас — верни его в поле, как был.',
+        'Мимо. Мы его только что добыли, малышка, — вставь целиком.',
+        'Не-а. Скопируй ключ из key.enc и вставь без самодеятельности.',
+        'Это не он. Жми „Применить к папке“ в key.enc — я сама впишу.',
+      ],
+    },
+  ],
   'decrypt:key:fake': {
     emotion: 'sly',
     ...AT_KEY,
@@ -3374,10 +3563,67 @@ export const comments = {
     emotion: 'happy',
     text: ['Ключ запомнила. Папку вскроем — он у нас.', 'Сохранила ключик. Никуда не денется.'],
   },
-  // Настоящий ключ в поле header.dump. TODO(глава 4): дальше папка открывается
+  // Настоящий ключ в поле header.dump: ключ принят, дальше папка открывается (глава 4)
   'decrypt:key:final': {
     emotion: 'happy',
-    text: ['Подходит! Ну всё, сесней, держись.', 'Есть контакт! Ключ подходит, малышка.'],
+    text: ['Подходит! Ключ принят — ну всё, сесней, держись.', 'Есть контакт! Ключ принят, малышка.'],
+  },
+
+  // ---------- Глава 4: папка, плашка «СИСТЕМНЫЙ ДОСТУП» ----------
+
+  // Папка «для_бульбика» и записка — ещё раз (в первый раз их ждёт сюжет)
+  'remote:folder:vault': {
+    step: AFTER_VAULT,
+    emotion: 'happy',
+    text: [
+      '„для_бульбика“. Всё ещё для тебя, малышка.',
+      'Твоя папочка. Сесней, ну ты и романтик.',
+      'Тут только записка. Главное меню ждёт.',
+    ],
+  },
+  'remote:doc:readme': {
+    step: AFTER_README,
+    emotion: 'sly',
+    text: [
+      '„Возвращайся в главное меню“. Помню-помню.',
+      'Перечитываешь? Мило. Но нам в главное меню.',
+      'Ничего нового, малышка. Мастертул ждёт.',
+    ],
+  },
+  // Клик по Сэнди на шаге с плашкой, а её не видно
+  'main:astray:desk': {
+    emotion: 'normal',
+    ...AT_PILL,
+    text: [
+      'Сверни стол — посмотрим, что там в главном меню.',
+      'Стол сеснея всё закрывает. Сверни его, малышка.',
+      'Нам на главный экран мастертула. Сворачивай стол.',
+    ],
+  },
+  'main:astray:tab': {
+    emotion: 'normal',
+    text: [
+      'Закрой вкладку — плашка в главном меню, под ней.',
+      'Вкладка всё закрывает. Закрой её, малышка, — нам на главный экран.',
+      'Крестик у вкладки — и главное меню перед тобой.',
+    ],
+  },
+  // Плашка: пароль
+  'final:empty': {
+    emotion: 'normal',
+    ...AT_FINAL,
+    text: ['Пустым не взломаешь. Пароль — в коде, малышка.', 'Сначала найди пароль. F12, помнишь?', 'А вписать?'],
+  },
+  'final:wrong': {
+    emotion: 'sly',
+    ...AT_FINAL,
+    text: [
+      'Не-а. Он в коде страницы, а не в голове. F12.',
+      'Мимо. Ищи комментарии с ## — там всё написано.',
+      'Угадывать бесполезно — сесней параноик. Смотри код элемента.',
+      'Не тот. Разворачивай блоки в Elements, малышка, пока не найдёшь.',
+      'Близко? Не знаю. Но пароль лежит в коде, честно.',
+    ],
   },
 
   'tgtool:locked:snos': {
@@ -4076,7 +4322,7 @@ export const decryptTexts = {
     send: 'Расшифровать',
     wrong: 'неверный ключ',
     empty: 'впиши ключ',
-    fits: 'ключ подходит', // ключ из мини-игры (FINAL_KEY); TODO(глава 4): дальше папка открывается
+    accepted: 'ключ принят · папка расшифрована', // ключ из мини-игры (FINAL_KEY) — глава 4: папка открывается
   },
 };
 
@@ -4100,4 +4346,30 @@ export const keygameTexts = {
   copied: 'Скопировано',
   apply: 'Применить к папке',
   applied: 'ключ сохранён · вписан в поле ключа header.dump',
+};
+
+// Глава 4: плашка «СИСТЕМНЫЙ ДОСТУП» на главном экране (modules/final.js). Реплики Сэнди — в comments (final:*)
+export const finalTexts = {
+  head: 'root@hacking-trainee · system',
+  title: 'СИСТЕМНЫЙ ДОСТУП',
+  sub: 'уровень доступа: ядро игры · нужен пароль',
+  placeholder: 'пароль',
+  button: 'взломать',
+  empty: 'введи пароль',
+  wrong: ['доступ запрещён', 'неверный пароль · доступ запрещён', 'отказано · попытка записана'],
+  insecure: 'проверка недоступна: открой игру по https или с localhost',
+  breach: 'ФИНАЛЬНЫЙ ВЗЛОМ',
+  steps: ['обход ядра…', 'снятие защиты игры…', 'пробой заслона…'],
+  // DevTools-квест: HTML-комментарии во вложенных div. {password} подставит final.js — в исходниках пароля нет
+  trace: ['## Сэнди: разверни блок ниже', '## глубже, малышка', '## почти, ещё один', '## пароль: {password}'],
+};
+
+// Глава 4: «за заслоном» (modules/blackwall.js) — свой сценарий Сэнди, без вариантов
+export const blackwallTexts = {
+  name: 'СЭНДИ',
+  first: 'Это что вообще... машинный код? Зашифровано так, что я такого не видела...',
+  second: 'Погоди, сейчас попро—',
+  reading: 'н а ч и н а ю   ч т е н и е   м а ш и н н о г о   к о д а',
+  end: '...Что это было? Малышка. МАЛЫШКА. Беги на почту!',
+  pickup: 'код получения: {code}',
 };
