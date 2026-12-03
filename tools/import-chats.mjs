@@ -28,8 +28,8 @@ const CHATS_JS = path.join(ROOT, 'js', 'data', 'chats.js');
 // nick — как чат подписан в игре (title)
 const CHATS = [
   { source: 'шкет.json', id: 'shket', nick: 'шкет' },
-  { source: 'вика главный советник.json', id: 'vika', nick: 'вика главный советник' },
   { source: 'вумен максоса.json', id: 'mari', nick: 'мари мажорка' },
+  { source: 'вика главный советник.json', id: 'vika', nick: 'вика главный советник' },
   { source: 'пудель.json', id: 'pudel', nick: 'пудель' },
 ];
 

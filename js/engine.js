@@ -248,6 +248,7 @@ async function runTalk(step, live, talk) {
   const isCurrent = () => current === step && !talk.over;
   // Дальше в очереди есть реплика: эта держится меньше и не гаснет
   const lineAfter = (i) => lines.slice(i + 1).some((line) => !line.action);
+  if (step.calm) await live(untilCalm(step));
   if (lines[0]?.anchor) [spot] = lines;
   await live(sandy.stand(spot));
   for (const [i, line] of lines.entries()) {
@@ -259,6 +260,24 @@ async function runTalk(step, live, talk) {
     if (line.anchor) spot = line;
     await live(sandy.say(line, { spot, hasNext: () => isCurrent() && lineAfter(i), onStart: () => startLine(line, talk) }));
   }
+}
+
+// calm у шага: очередь шага ждёт, пока Сэнди договорит все реакции — и те, что на экране, и те, что ждут своей
+// очереди (queue). На это время шаг не держит очередь реакций (talking), иначе они бы ждали его, а он — их
+function untilCalm(step) {
+  if (talking === step) talking = null;
+  return new Promise((resolve) => {
+    const check = () => {
+      if (current !== step) return;
+      if (queued.length || queueTimer || sandy.isReacting() || sandy.isBusy()) {
+        after(QUEUE_RETRY, check);
+        return;
+      }
+      if (!talking) talking = step;
+      resolve();
+    };
+    check();
+  });
 }
 
 function doAction(line, talk) {
@@ -298,10 +317,13 @@ function buildState(step) {
 }
 
 // stay у шага: при обычном проходе он игрока не переносит — открытая вкладка, вид стола, его окна, папка и чат
-// остаются, как были (игрок туда пришёл сам). При прыжке setup применяется целиком
+// остаются, как были (игрок туда пришёл сам), статусы девочек — тоже. При прыжке setup применяется целиком
 function keepPlace(state) {
   delete state.tabs.open;
   for (const key of ['view', 'windows', 'folder', 'note', 'photo', 'chat', 'at']) delete state.remote[key];
+  // Как далеко зашла каждая девочка, решает только сам игрок (кому отправил ссылку, кого снёс). Иначе setup шага
+  // («первая запустила бота») двигал бы девочку, которой ссылку никто не слал
+  delete state.girls.status;
 }
 
 // Завершается именем первого из событий; имён нет — никогда
@@ -416,7 +438,7 @@ on('*', (name) => {
 // Шаг идёт на столе сеснея (remote: true), а стола не видно
 const isAway = ({ remote: onRemote }) => Boolean(onRemote) && remote.isAway();
 
-// Глава 4: шаг идёт на главном экране мастертула (main: true), а плашки финала не видно — стол или вкладка закрывают
+// Глава 4: шаг идёт на главном экране (main: true), а плашки финала не видно — стол или вкладка закрывают
 const isOffMain = ({ main }) => Boolean(main) && !final.isShown();
 
 // ---------- Клик по аватару ----------

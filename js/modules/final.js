@@ -1,9 +1,11 @@
-// Глава 4: плашка «СИСТЕМНЫЙ ДОСТУП» на главном экране мастертула и DevTools-квест. Всё бутафория.
+// Глава 4: плашка «СИСТЕМНЫЙ ДОСТУП» на главном экране и DevTools-квест. Всё бутафория.
 // Плашка лежит в рабочей области под окнами разделов и под удалённым столом: видна, только когда рабочую область
 // видно (стол свёрнут или отключён, вкладки закрыты). Появилась на экране — событие final:shown.
 // Пароль открытым текстом в JS не хранится: в secrets.js — его SHA-256 (с ним сравнивается ввод) и коды символов,
-// перемешанные XOR, из которых пароль собирается только для комментария квеста (state.final.hints): один
-// HTML-комментарий первым узлом <body>, виден в Elements сразу. Верный пароль — комментарий убирается.
+// перемешанные XOR, из которых пароль собирается только для комментария квеста (state.final.hints). Квест — дорожка
+// из трёх HTML-комментариев «## Сэнди», каждый говорит, что разворачивать дальше: первым узлом <body> →
+// первым узлом section#screen-desktop → в глубине поля пароля плашки div.sys-access (там сам пароль).
+// Верный пароль — все три убираются.
 // Эндгейм (state.final.beyond): на месте плашки — «ЗА ЗАСЛОН», кнопка шлёт final:beyond (заслон — blackwall.js).
 // Сменить пароль — node tools/final-password.mjs (схема перемешивания там та же, что в decodePassword).
 // Подписи — finalTexts в story.js, тайминги — FINAL_TIMING в final-config.js.
@@ -33,7 +35,7 @@ const SALT = 0x6b;
 const STEP = 31;
 
 let el = null;     // #final-panel
-let clue = null;   // комментарий квеста в <body> (пока он там)
+let clues = [];    // комментарии квеста в разметке (пока они там)
 let typed = '';    // введённое живёт до перезагрузки (и пока плашку не видно)
 let hint = '';
 let run = 0;       // номер прохода: проверка пароля после прыжка не должна ничего сделать
@@ -116,13 +118,17 @@ function render() {
   }
   const hacking = state.hack !== 'off';
   el.innerHTML = `
-    <div class="final-box ${hacking ? 'is-hack' : ''}">
+    <div class="final-box sys-access ${hacking ? 'is-hack' : ''}">
       <p class="final-head"><span class="final-dot"></span><span>${TEXT.head}</span></p>
       <h2 class="final-title glitch"></h2>
       <p class="final-sub">${TEXT.sub}</p>
       <form class="final-form" novalidate autocomplete="off">
-        <input class="input final-input" id="final-pass" type="password" maxlength="64" spellcheck="false"
-          autocomplete="one-time-code" placeholder="${TEXT.placeholder}" aria-label="${TEXT.placeholder}">
+        <div class="final-field">
+          <div class="final-field-box">
+            <input class="input final-input" id="final-pass" type="password" maxlength="64" spellcheck="false"
+              autocomplete="one-time-code" placeholder="${TEXT.placeholder}" aria-label="${TEXT.placeholder}">
+          </div>
+        </div>
         <button class="btn final-btn" id="final-hack" type="submit">${TEXT.button}</button>
       </form>
       <p class="field-error final-error" aria-live="polite"></p>
@@ -150,6 +156,7 @@ function render() {
     el.querySelector('.final-error').textContent = '';
   });
   form.addEventListener('submit', onSubmit);
+  syncClue(); // перерисовка выкинула комментарий из поля — вернуть
 }
 
 // Эндгейм: плашка «ЗА ЗАСЛОН» — обратно к письму
@@ -167,15 +174,23 @@ function renderBeyond() {
   el.querySelector('#final-beyond').addEventListener('click', () => emit('final:beyond'));
 }
 
-// DevTools-квест: один HTML-комментарий первым узлом <body> — в Elements его видно сразу, ничего не разворачивая.
-// Пароль собирается из кодов только в момент вставки
+// DevTools-квест: дорожка из трёх комментариев от верхнего уровня вглубь (тексты — finalTexts.clues).
+// Каждый раз — заново: так комментарий в поле переживает перерисовку плашки. Пароль собирается из кодов
+// только в момент вставки
 function syncClue() {
-  if (state.hints && !clue) {
-    clue = document.createComment(` ${fillText(TEXT.clue, { password: decodePassword() })} `);
-    document.body.prepend(clue);
-  } else if (!state.hints && clue) {
-    clue.remove();
-    clue = null;
+  clues.forEach((node) => node.remove());
+  clues = [];
+  const field = el?.querySelector('.sys-access .final-field-box');
+  if (!state.hints || !field) return;
+  const make = (text, data) => document.createComment(` ${fillText(text, data)} `);
+  const steps = [
+    [document.body, make(TEXT.clues.body)],
+    [document.getElementById('screen-desktop'), make(TEXT.clues.desktop)],
+    [field, make(TEXT.clues.password, { password: decodePassword() })],
+  ];
+  for (const [parent, node] of steps) {
+    parent.prepend(node);
+    clues.push(node);
   }
 }
 

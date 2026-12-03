@@ -1,4 +1,4 @@
-/* Глава 4: плашка «СИСТЕМНЫЙ ДОСТУП» на главном экране мастертула (modules/final.js).
+/* Глава 4: плашка «СИСТЕМНЫЙ ДОСТУП» на главном экране (modules/final.js).
    Лежит в рабочей области под окнами разделов и под удалённым столом; видна, только когда рабочую область видно */
 
 .final {
@@ -59,6 +59,8 @@
 }
 
 .final-form { display: flex; gap: 10px; }
+.final-field { flex: 1; min-width: 0; }
+.final-field-box { display: flex; }
 .final-input { flex: 1; min-width: 0; letter-spacing: .1em; }
 .final-btn { flex: none; padding: 0 18px; text-transform: lowercase; }
 .final-error { font-size: 12px; }

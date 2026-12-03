@@ -14,7 +14,7 @@
 //   key: true — зашифрованный ключ: text — шифр, tail — приписка в той же строке, note — строка над ним, caption — под ним
 
 // Чаты в списке Телеграма — в этом порядке (имя файла без .json, латиницей; подпись чата — title внутри файла).
-const CHAT_FILES = ['shket', 'vika', 'mari', 'pudel'];
+const CHAT_FILES = ['shket', 'mari', 'vika', 'pudel'];
 
 const load = async (name) => {
   const response = await fetch(new URL(`./chats/${encodeURIComponent(name)}.json`, import.meta.url));

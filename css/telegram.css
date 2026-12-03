@@ -419,7 +419,7 @@
   animation: tg-toast-in calc(.3s * var(--time)) ease-out;
 }
 .tg-toast:hover { border-color: rgb(124 224 195 / .4); }
-/* Стола не видно — уведомления поверх мастертула: окон разделов, стола и откреплённых карточек, под Сэнди */
+/* Стола не видно — уведомления поверх главного экрана: окон разделов, стола и откреплённых карточек, под Сэнди */
 .tg-toasts.is-tool { right: 24px; bottom: 24px; z-index: 24; }
 .tg-toasts.is-tool .tg-toast { background: rgb(30 32 35 / .96); border-color: var(--border); }
 .tg-toast .tgm-ava { width: 34px; height: 34px; font-size: 13px; }

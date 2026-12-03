@@ -388,6 +388,9 @@ export function nudge() {
 // Текст именно этой реплики сейчас на экране
 export const isSaying = (raw) => !body.hidden && said?.raw === raw && said.id === task;
 
+// На экране реакция (канал reactions): ещё печатается или держится
+export const isReacting = () => Boolean(reaction);
+
 // Есть недоговорённая сюжетная реплика (для отладчика)
 export const hasStory = () => Boolean(story);
 

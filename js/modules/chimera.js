@@ -21,10 +21,12 @@ const TEXT = builderTexts.chimera;
 const NAME_MAX = 24;
 
 let named = '';         // на какое название Сэнди уже отозвалась
+let vulnSeen = false;   // игрок уже дошёл до поля уязвимости: Сэнди подсказала (приманку) — второй раз молчит
 let cascading = false;  // «Полный фарш» как раз включает функции
 
 export function resetChimera() {
   named = '';
+  vulnSeen = false;
   cascading = false;
 }
 
@@ -95,6 +97,7 @@ export function renderChimera(mainEl) {
   }
 
   nameEl.addEventListener('focusout', () => { if (nameEl.isConnected) sayName(); });
+  form.querySelector('.field[data-field="vuln"]').addEventListener('focusin', reachVuln);
   form.addEventListener('input', onInput);
   form.querySelector('.parts-all').addEventListener('click', checkAll);
   form.querySelector('.chimera-parts').addEventListener('click', onPartClick);
@@ -125,6 +128,13 @@ function markHoneypot(form) {
     state.build.vuln = '';
     select.value = '';
   }
+}
+
+// Впервые дошла до поля «Уязвимость для входа» — Сэнди сама кивает на вайфай (приманку). Реплика — в story.js
+function reachVuln() {
+  if (vulnSeen || state.chimera !== 'ready' || state.honeypot) return;
+  vulnSeen = true;
+  emit('builder:chimera:vuln');
 }
 
 // На одно и то же название второй раз не отзывается

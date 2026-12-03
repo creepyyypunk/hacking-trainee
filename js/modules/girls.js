@@ -1,6 +1,6 @@
 // Атака девочек (глава 3, часть 2): кто написал сеснею, ссылка на бота, снос, вторые аккаунты, экспорт, докс.
 // Всё бутафория: никакие сообщения, жалобы и «пробивы» никуда не ходят — это заготовленные строки из data/girls.js.
-// Это модель: Телеграм на столе (remote/telegram.js) и вкладка «Телеграм» мастертула (telegram.js, snos.js, dox.js)
+// Это модель: Телеграм на столе (remote/telegram.js) и вкладка «Телеграм» главного экрана (telegram.js, snos.js, dox.js)
 // рисуют себя по ней и подписываются на изменения (subscribe). Сцены прихода сообщений запускает desk.js — без
 // переключений: игрок видит только уведомления (tg:incoming) и бейджи непрочитанных, а смотреть идёт сам.
 
@@ -40,6 +40,8 @@ let sent = new Map();        // девочка → что ей отправил�
 let seq = 0;
 let lastSection = null;      // section из setup прошлого шага
 let arriving = false;        // идёт сцена: пишут девочки — новых из setup не добавляем, их приведёт сама сцена
+let viewed = new Set();      // девочки, чей чат игрок открыл, когда все её сообщения уже пришли
+let allViewed = false;       // girls:viewed уже послали
 let altsArriving = false;    // идёт сцена: пишут вторые аккаунты
 
 export const subscribe = (fn) => listeners.add(fn);
@@ -77,6 +79,8 @@ export function reset() {
   complaints = new Map();
   replies = new Map();
   sent = new Map();
+  viewed = new Set();
+  allViewed = false;
   seq = 0;
   lastSection = null;
   arriving = false;
@@ -229,11 +233,28 @@ function botChat() {
 // t.me/snos_kitty_bot — без «@»
 export const linkOf = () => `t.me/${(state.bot ?? BOT_NAME).replace(/^@/, '')}`;
 
-// Чат открыли — прочитано
+// Чат открыли (или он открыт, когда пришло сообщение) — прочитано
 export function markRead(chat) {
+  noteViewed(chat);
   if (!unread.get(chat)) return;
   unread.delete(chat);
   changed();
+}
+
+// Девочку «посмотрели», когда её чат открыт, а все её сообщения уже пришли. Посмотрели всех, и все уже
+// написали — girls:viewed (один раз): только после этого Сэнди зовёт сносить (шаг girls-arrive)
+function noteViewed(chat) {
+  const [kind, id] = chat.split(':');
+  const girl = kind === 'girl' && getGirl(id);
+  if (!girl || !state.status[id] || (shown.get(chat) ?? girl.messages.length) < girl.messages.length) return;
+  viewed.add(id);
+  checkViewed();
+}
+
+function checkViewed() {
+  if (allViewed || arriving || !GIRLS.every(({ id }) => viewed.has(id))) return;
+  allViewed = true;
+  emit('girls:viewed');
 }
 
 // ---------- Сцены: приходят сообщения ----------
@@ -254,6 +275,7 @@ export async function playArrive() {
   }
   arriving = false;
   emit('girls:arrived');
+  checkViewed(); // последний чат был открыт, пока она дописывала
 }
 
 // Все снесены — и пишут снова, уже со вторых аккаунтов

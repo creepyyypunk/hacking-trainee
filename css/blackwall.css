@@ -42,12 +42,12 @@
   display: flex;
   flex-direction: column;
   overflow-y: auto;
-  padding: 40px 24px 96px; /* снизу — место под «Вернуться в мастертул» */
+  padding: 40px 24px 96px; /* снизу — место под «Вернуться на главный экран» */
 }
 /* margin: auto — по центру, а не влезает — прокрутка с самого верха (у place-items: center верх обрезается) */
 .bw-column { position: relative; width: min(640px, 100%); margin: auto; }
 
-/* «Вернуться в мастертул» — внизу сцены */
+/* «Вернуться на главный экран» — внизу сцены */
 .bw-back {
   position: absolute;
   bottom: 28px;
