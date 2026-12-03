@@ -15,12 +15,16 @@ import { initPhone } from './modules/phone.js';
 import { initRemote } from './modules/remote/desk.js';
 import { initScout } from './modules/scout.js';
 import { initTelegramTool } from './modules/telegram.js';
+import { initMusic } from './music.js';
 import { initSandy } from './sandy.js';
+import { initSettings } from './settings.js';
 import { handleReset, migrateSave } from './store.js';
 
 async function start() {
   migrateSave(); // до всего: карточки и шаг читаются из сохранения
   initDesktop();
+  initSettings(); // шестерёнка в шапке: после неё
+  initMusic();
   initMap(); // до initCards: карточки узлов восстанавливаются вместе с остальными
   initPhone();
   initScout();

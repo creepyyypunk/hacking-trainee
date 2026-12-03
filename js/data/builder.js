@@ -154,7 +154,7 @@ export const BRUTE_ROCKYOU_WORDS = [
   'kotleta', 'blinchik5', 'morkovka', 'sushki_3', 'pryanik', 'kisel_00', 'babochka7', 'gruzdik',
 ];
 
-// Словарь сеснея: Сэнди собрала из его данных. TODO(автор): можно дополнить своими
+// Словарь сеснея: Сэнди собрала из его данных
 export const BRUTE_SESNEI_WORDS = [
   'sesnei2005', 'bulbik22', 'minecraft123', 'sims4ever', '22112005', 'bulbik2211', 'sesnei_bulbik', 'winx4ever',
   'doxer2005', 'sesnei!', 'bulbik<3', '2211sesnei', 'minecraft2005', 'sims3forever', 'bulbik_love', 'sesnei1234',

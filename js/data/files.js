@@ -134,7 +134,6 @@ export const LOCKED = { id: 'locked', smear: 7, type: 'Папка (зашифр�
 export const VAULT = { id: 'vault', kind: 'folder', date: '22.11.2024 00:00' };
 
 // Документы из «Документов» (и записка из открытой папки) — открываются в Блокноте.
-// TODO(автор): тексты — черновики, можно переписать
 export const DOCS = {
   // Глава 4: записка в папке «для_бульбика» — текст в secrets.js
   readme: { text: README_TEXT },

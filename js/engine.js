@@ -23,8 +23,10 @@ import * as phone from './modules/phone.js';
 import * as remote from './modules/remote/desk.js';
 import * as scout from './modules/scout.js';
 import * as tgtool from './modules/telegram.js';
+import * as music from './music.js';
 import * as sandy from './sandy.js';
 import * as screens from './screens.js';
+import * as settings from './settings.js';
 import { loadState, saveState } from './store.js';
 import { comments, mapTexts, story } from './story.js';
 import { pick } from './text.js';
@@ -41,8 +43,9 @@ const QUEUE_RETRY = 300; // Сэнди занята сюжетом — пров�
 // Мини-игра ключа (keygame) — до дешифратора: он рисует её в своём окне.
 // Глава 4: плашка финала (final) — после desktop: видна она или нет, решают открытая вкладка и вид стола;
 // заслон (blackwall) — поверх всего; эндгейм (endgame, простой без действий) — последним.
+// Музыка (music) и панель настроек (settings) — только reset: снять слои заслона и гераньки, закрыть панель.
 const MODULES = [
-  effects, sandy, screens, intro, cards, map, phone, girls, scout, builder, keygame, decrypt, tgtool, geranka, remote,
+  music, settings, effects, sandy, screens, intro, cards, map, phone, girls, scout, builder, keygame, decrypt, tgtool, geranka, remote,
   desktop, final, blackwall, endgame,
 ];
 
@@ -193,6 +196,8 @@ async function runStep(step, live, fresh) {
   const state = buildState(step);
   if (step.stay && !fresh) keepPlace(state);
   for (const module of MODULES) module.applyState?.(state);
+  // Сюжетный трек — после applyState: вкладка «Геранька» и заслон уже на месте, их слои музыки сильнее
+  music.setTrack('story', step.music);
   if (state.sandy) await live(sandy.showSandy());
   step.onEnter?.(api);
 

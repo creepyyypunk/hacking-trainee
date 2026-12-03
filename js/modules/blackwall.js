@@ -5,22 +5,26 @@
 // Сцена — blackwall:play (state.blackwall.phase: play): письмо расшифровано — «игра пройдена» в сохранении, слой
 // остаётся (помехи по краям — тихо, фоном), Сэнди прощается, внизу — «Вернуться на главный экран» (blackwall:back);
 // кнопка появилась — blackwall:done.
-// phase: done — сразу итог: письмо расшифровано, тихие помехи, без гула, кнопка на месте.
+// phase: done — сразу итог: письмо расшифровано, тихие помехи, трек letter, кнопка на месте.
 // Эндгейм: плашка «ЗА ЗАСЛОН» (final:beyond) — короткий провал в черноту и тот же итог; кнопка — обратно.
 // Настоящую Сэнди слой прячет сам и сам показывает, когда уходит.
-// Письмо и код получения — secrets.js, подписи — blackwallTexts в story.js, тайминги — BLACKWALL в final-config.js.
+// Музыка — слой «blackwall» в music.js: трек blackwall до расшифровки, с первой строкой письма — letter (кроссфейд
+// LETTER_FADE); итог и повторные визиты — сразу letter. Слой убрали — трек снова решает сюжет.
+// Письмо — secrets.js, подписи — blackwallTexts в story.js, тайминги — BLACKWALL в final-config.js.
 
 import { emit, on } from '../bus.js';
 import {
   animate, every, loop, now, wait,
 } from '../clock.js';
-import { LETTER, PICKUP_CODE } from '../data/secrets.js';
+import { LETTER } from '../data/secrets.js';
 import { BLACKWALL as T } from '../final-config.js';
+import { setTrack } from '../music.js';
 import { applyState as applySandy, eyesMarkup, showSandy } from '../sandy.js';
-import { play, startHum } from '../sound.js';
+import { typingMs } from '../settings.js';
+import { play } from '../sound.js';
 import { saveState } from '../store.js';
 import { blackwallTexts as TEXT } from '../story.js';
-import { fillText, toLine } from '../text.js';
+import { toLine } from '../text.js';
 
 const defaults = () => ({
   phase: 'off', // off | play (идёт сцена) | done (письмо расшифровано)
@@ -28,11 +32,11 @@ const defaults = () => ({
 const state = defaults();
 
 const JUNK = '#$%&*<>/\\{}[]=+?!░▒▓';
+const LETTER_FADE = 4000; // тёмный дрон растворяется в пианино: кроссфейд с началом расшифровки письма
 const randomOf = (chars) => chars[Math.floor(Math.random() * chars.length)];
 const randomGlyph = () => randomOf(T.glyphs);
 
-let view = null;      // { el, canvas, flash, stage, sandy, eyes, text, letter, code, lines }
-let stopHum = null;
+let view = null;      // { el, canvas, flash, stage, sandy, eyes, text, letter, lines }
 let noise = 0;        // сила помех по краям, 0…1+
 let stopNoise = null;
 let stopFlicker = null;
@@ -83,7 +87,6 @@ function mount() {
           </div>
         </div>
         <article class="bw-letter" aria-live="polite"></article>
-        <p class="bw-code" hidden></p>
       </div>
     </div>
     <button class="btn bw-back" id="bw-back" type="button" hidden>${TEXT.back}</button>`;
@@ -105,7 +108,6 @@ function mount() {
     say: el.querySelector('.bw-say'),
     text: el.querySelector('.bw-text'),
     letter: el.querySelector('.bw-letter'),
-    code: el.querySelector('.bw-code'),
     back: el.querySelector('.bw-back'),
     lines: buildLetter(el.querySelector('.bw-letter')),
   };
@@ -113,15 +115,14 @@ function mount() {
   setEmotion('normal');
 }
 
-// Слой убрать: помехи, гул, письмо. Главный экран снова живой
+// Слой убрать: помехи, письмо, его музыка. Главный экран снова живой
 function unmount() {
   stopNoise?.();
   stopNoise = null;
   stopFlicker?.();
   stopFlicker = null;
-  stopHum?.(0);
-  stopHum = null;
   noise = 0;
+  setTrack('blackwall', null);
   view?.el.remove();
   view = null;
   document.getElementById('screen-desktop').inert = false;
@@ -206,8 +207,8 @@ function showDone(text = TEXT.farewell.at(-1)) {
   setEmotion(emotion ?? 'happy');
   view.say.hidden = false;
   view.text.textContent = said;
-  showCode();
   view.back.hidden = false;
+  setTrack('blackwall', 'letter');
 }
 
 // Эндгейм: с плашки «ЗА ЗАСЛОН» — короткий провал в черноту, и письмо уже расшифровано
@@ -234,25 +235,19 @@ function showBack() {
   });
 }
 
-function showCode() {
-  if (!PICKUP_CODE) return;
-  view.code.textContent = fillText(TEXT.pickup, { code: PICKUP_CODE });
-  view.code.hidden = false;
-}
-
 // ---------- Сцена ----------
 
 async function playScene() {
   state.phase = 'play';
   mount();
+  setTrack('blackwall', 'blackwall');
   view.stage.style.opacity = '0';
   await fallApart();
 
-  // Пустота: помехи по краям, гул, письмо машинным кодом
+  // Пустота: помехи по краям, письмо машинным кодом
   noise = 0.55;
   startNoise();
   startFlicker();
-  stopHum = startHum();
   play('error');
   animate(view.stage, { opacity: [0, 1] }, { duration: T.appear, easing: 'ease-out' });
   view.stage.style.opacity = '';
@@ -275,7 +270,8 @@ async function playScene() {
   await typeBroken(TEXT.reading);
   await wait(T.afterRead);
 
-  // Расшифровка: строки по очереди, помехи стихают
+  // Расшифровка: строки по очереди, помехи стихают. Музыка — в пианино
+  setTrack('blackwall', 'letter', LETTER_FADE);
   for (const [i, line] of view.lines.entries()) {
     noise = T.noiseFrom + (T.noiseTo - T.noiseFrom) * (i / Math.max(1, view.lines.length - 1));
     await decodeLine(line);
@@ -289,8 +285,6 @@ async function playScene() {
   await mendSandy();
   await type(TEXT.end);
   saveState({ finished: true });
-  showCode();
-  if (!view.code.hidden) animate(view.code, { opacity: [0, 1] }, { duration: 900, easing: 'ease-out' });
   await calmDown();
 
   // Слой остаётся: Сэнди прощается, потом — кнопка обратно на главный экран
@@ -462,7 +456,7 @@ function type(text, { onChar } = {}) {
   let shown = 0;
   return new Promise((resolve) => {
     loop((time) => {
-      const count = Math.min(text.length, Math.floor((time - start) / T.charMs));
+      const count = Math.min(text.length, Math.floor((time - start) / typingMs()));
       while (shown < count) {
         onChar?.(shown);
         shown += 1;
@@ -551,12 +545,10 @@ async function mendSandy() {
   view.sandy.classList.remove('is-mending');
 }
 
-// Гул стихает, помехи — до тихого фона (не гаснут совсем: слой остаётся с письмом)
+// Помехи стихают до тихого фона (не гаснут совсем: слой остаётся с письмом)
 async function calmDown() {
   const from = noise;
   const start = now();
-  stopHum?.(T.fadeOut);
-  stopHum = null;
   view.el.classList.add('is-calm');
   await new Promise((resolve) => {
     loop((time) => {

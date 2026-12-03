@@ -34,7 +34,7 @@ export const GME_NETWORK = [
   // ---------- 2-й уровень ----------
   node('gme-door', 'gme-yard', 'endpoint', 'speaker', 'домофон', [0.432, 0.912], {
     hostname: 'domofon-2', ip: '100.72.80.14', mac: '38:AF:••:••:••:14', kind: 'домофон',
-    os: 'прошивка 0.9', ports: '5060', status: 'открывает всем, кто скажет «почта»',
+    os: 'прошивка 0.9', ports: '5060', status: 'открывает всем, кто скажет «друг»',
   }),
   node('gme-gate', 'gme-yard', 'endpoint', 'gate', 'шлагбаум', [0.492, 0.913], {
     hostname: 'shlagbaum', ip: '100.72.80.20', mac: '38:AF:••:••:••:20', kind: 'шлагбаум',

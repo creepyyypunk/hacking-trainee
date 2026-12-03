@@ -1,10 +1,12 @@
-// Звуки: тихие и мягкие, синтез через Web Audio API.
+// Звуковые эффекты: тихие и мягкие, синтез через Web Audio API. Идут через шину эффектов общего микшера (audio.js):
+// громкость и выключатель — в настройках (settings.js). Музыка — отдельно, music.js.
 // Любой звук можно заменить файлом assets/sounds/<имя>.mp3 (key, dot, confirm, error, notify, tick, tickHigh, launch, boom):
 // если файл есть — играет он, если нет — синтез из SYNTH.
 
-const STORAGE_KEY = 'hacking-trainee:sound';
+import { getAudio, sfxBus } from './audio.js';
+import { getSettings, setSetting } from './settings.js';
+
 const SOUNDS_DIR = new URL('../assets/sounds/', import.meta.url);
-const MASTER_VOLUME = 0.3; // общая громкость, 0…1
 
 // ---------- Синтез ----------
 // Каждая функция получает контекст, выход и время старта.
@@ -138,106 +140,28 @@ Object.keys(SYNTH).forEach(loadFile);
 
 // ---------- Воспроизведение ----------
 
-let ctx = null;
-let master = null;
-let enabled = readEnabled();
-
+// До первого действия пользователя Chrome звук не пустит: такие звуки пропускаем,
+// иначе они накопятся и сыграют все разом
 export function play(name) {
-  const audio = getContext();
+  if (!getSettings().sfx.on) return;
+  const audio = getAudio();
   if (!audio) return;
+  const out = sfxBus();
 
   if (buffers[name]) {
     const source = audio.createBufferSource();
     source.buffer = buffers[name];
-    source.connect(master);
+    source.connect(out);
     source.start();
   } else {
-    SYNTH[name](audio, master, audio.currentTime);
+    SYNTH[name](audio, out, audio.currentTime);
   }
 }
 
-// Гул за заслоном (глава 4): тихий низкий фон на всю сцену. Не ниже ~110 Гц — иначе динамики ноутбука его
-// не сыграют. Возвращает функцию «стихнуть» (fade — мс); звука нет — пустую функцию
-export function startHum() {
-  const audio = getContext();
-  if (!audio) return () => {};
-  const t = audio.currentTime;
-  const out = audio.createGain();
-  out.gain.setValueAtTime(0, t);
-  out.gain.linearRampToValueAtTime(0.2, t + 2.5);
-  const filter = audio.createBiquadFilter();
-  filter.type = 'lowpass';
-  filter.frequency.value = 480;
-  filter.connect(out).connect(master);
+// ---------- Выключатель (отладчик; в игре — панель настроек) ----------
 
-  // Две чуть расстроенные пилы — «биения», сверху мягкая квинта
-  const voices = [[110, 'sawtooth', 0.22], [110.6, 'sawtooth', 0.22], [165, 'triangle', 0.3]].map(([freq, type, volume]) => {
-    const osc = audio.createOscillator();
-    osc.type = type;
-    osc.frequency.value = freq;
-    const gain = audio.createGain();
-    gain.gain.value = volume;
-    osc.connect(gain).connect(filter);
-    osc.start(t);
-    return osc;
-  });
-  // Медленное «дыхание» громкости
-  const lfo = audio.createOscillator();
-  lfo.frequency.value = 0.17;
-  const depth = audio.createGain();
-  depth.gain.value = 0.05;
-  lfo.connect(depth).connect(out.gain);
-  lfo.start(t);
-
-  let stopped = false;
-  return (fade = 1500) => {
-    if (stopped) return;
-    stopped = true;
-    const now = audio.currentTime;
-    const end = now + fade / 1000;
-    out.gain.cancelScheduledValues(now);
-    out.gain.setValueAtTime(out.gain.value, now);
-    out.gain.linearRampToValueAtTime(0, end);
-    [...voices, lfo].forEach((osc) => osc.stop(end + 0.1));
-  };
-}
-
-// До первого действия пользователя Chrome звук не пустит: такие звуки пропускаем,
-// иначе они накопятся и сыграют все разом
-function getContext() {
-  if (!enabled || !window.AudioContext) return null;
-  if (!ctx) {
-    if (!navigator.userActivation?.hasBeenActive) return null;
-    ctx = new AudioContext();
-    master = ctx.createGain();
-    master.gain.value = MASTER_VOLUME;
-    master.connect(ctx.destination);
-  }
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-  return ctx;
-}
-
-// ---------- Общий выключатель ----------
-// Кнопка для него появится на главном экране
-
-function readEnabled() {
-  try {
-    return localStorage.getItem(STORAGE_KEY) !== 'off';
-  } catch {
-    return true;
-  }
-}
-
-export function isSoundEnabled() {
-  return enabled;
-}
+export const isSoundEnabled = () => getSettings().sfx.on;
 
 export function setSoundEnabled(value) {
-  enabled = value;
-  if (master) master.gain.value = enabled ? MASTER_VOLUME : 0;
-  try {
-    localStorage.setItem(STORAGE_KEY, enabled ? 'on' : 'off');
-  } catch {
-    // хранилище недоступно — настройка проживёт до перезагрузки
-  }
+  setSetting('sfx.on', Boolean(value));
 }

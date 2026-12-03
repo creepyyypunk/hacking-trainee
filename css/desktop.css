@@ -184,7 +184,6 @@
 }
 .card-head { display: flex; align-items: center; gap: 2px; padding: 8px 8px 8px 14px; }
 .card-title { flex: 1; font-size: 13px; font-weight: 500; }
-.card-text { padding: 0 14px 14px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 
 .cards-layer { position: absolute; inset: 0; z-index: 20; pointer-events: none; }
 .card.is-floating {

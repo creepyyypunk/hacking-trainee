@@ -2,10 +2,10 @@
 // Плашка лежит в рабочей области под окнами разделов и под удалённым столом: видна, только когда рабочую область
 // видно (стол свёрнут или отключён, вкладки закрыты). Появилась на экране — событие final:shown.
 // Пароль открытым текстом в JS не хранится: в secrets.js — его SHA-256 (с ним сравнивается ввод) и коды символов,
-// перемешанные XOR, из которых пароль собирается только для комментария квеста (state.final.hints). Квест — дорожка
-// из трёх HTML-комментариев «## Сэнди», каждый говорит, что разворачивать дальше: первым узлом <body> →
-// первым узлом section#screen-desktop → в глубине поля пароля плашки div.sys-access (там сам пароль).
-// Верный пароль — все три убираются.
+// перемешанные XOR, из которых пароль собирается только для дорожки квеста (state.final.hints). Квест — дорожка
+// одной веткой первыми узлами <body>: комментарий «##» → div.trail → внутри первым узлом следующий комментарий →
+// div.trail… → в самом глубоком — пароль. Каждая подсказка стоит прямо перед блоком, который разворачивать.
+// div.trail невидимы (display: none в final.css). Верный пароль — ветка убирается целиком.
 // Эндгейм (state.final.beyond): на месте плашки — «ЗА ЗАСЛОН», кнопка шлёт final:beyond (заслон — blackwall.js).
 // Сменить пароль — node tools/final-password.mjs (схема перемешивания там та же, что в decodePassword).
 // Подписи — finalTexts в story.js, тайминги — FINAL_TIMING в final-config.js.
@@ -24,7 +24,7 @@ import { fillText, pick } from '../text.js';
 
 const defaults = () => ({
   panel: false, // плашка есть (появляется с репликой «В главное меню?..»)
-  hints: false, // в <body> вставлен комментарий DevTools-квеста (только шаг final-panel)
+  hints: false, // в <body> вставлена дорожка DevTools-квеста (только шаг final-panel)
   hack: 'off',  // off | running (идёт «ФИНАЛЬНЫЙ ВЗЛОМ») | done
   beyond: false, // эндгейм: вместо «СИСТЕМНОГО ДОСТУПА» — плашка «ЗА ЗАСЛОН»
 });
@@ -35,7 +35,7 @@ const SALT = 0x6b;
 const STEP = 31;
 
 let el = null;     // #final-panel
-let clues = [];    // комментарии квеста в разметке (пока они там)
+let trail = [];    // верхние узлы дорожки квеста в <body> (пока они там): первый комментарий и его блок
 let typed = '';    // введённое живёт до перезагрузки (и пока плашку не видно)
 let hint = '';
 let run = 0;       // номер прохода: проверка пароля после прыжка не должна ничего сделать
@@ -47,10 +47,10 @@ export function initFinal() {
   el.hidden = true;
   document.getElementById('workspace-empty').after(el); // под окнами разделов и столом
   on('final:play:hack', playHack);
-  // Пароль подошёл — подсказка в коде страницы больше не нужна
+  // Пароль подошёл — дорожка в коде страницы больше не нужна
   on('final:password', () => {
     state.hints = false;
-    syncClue();
+    syncTrail();
   });
   // Рабочую область закрыли или открыли: вкладка, стол (свернули, развернули, отключились, вернулись)
   on('*', (name) => {
@@ -64,7 +64,7 @@ export function initFinal() {
 export const getStatus = () => {
   if (!state.panel) return 'нет';
   if (state.beyond) return `«за заслон»${isShown() ? ' на экране' : ''}`;
-  return `плашка${isShown() ? ' на экране' : ''}${state.hints ? ' · комментарий' : ''} · взлом ${state.hack}`;
+  return `плашка${isShown() ? ' на экране' : ''}${state.hints ? ' · дорожка' : ''} · взлом ${state.hack}`;
 };
 
 // Плашка на экране. hiddenBy — что её закрывает: вкладка или стол
@@ -78,7 +78,7 @@ export function reset() {
   hint = '';
   el.replaceChildren();
   el.hidden = true;
-  syncClue();
+  syncTrail();
 }
 
 // final — правка состояния: чего в ней нет, остаётся как было
@@ -87,7 +87,7 @@ export function applyState({ final }) {
   const before = JSON.stringify(state);
   Object.assign(state, final);
   if (JSON.stringify(state) !== before) render();
-  syncClue();
+  syncTrail();
   if (state.beyond) freezeTabs(false); // «ФИНАЛЬНЫЙ ВЗЛОМ» морозил вкладки до самого заслона
   refresh();
 }
@@ -118,16 +118,14 @@ function render() {
   }
   const hacking = state.hack !== 'off';
   el.innerHTML = `
-    <div class="final-box sys-access ${hacking ? 'is-hack' : ''}">
+    <div class="final-box ${hacking ? 'is-hack' : ''}">
       <p class="final-head"><span class="final-dot"></span><span>${TEXT.head}</span></p>
       <h2 class="final-title glitch"></h2>
       <p class="final-sub">${TEXT.sub}</p>
       <form class="final-form" novalidate autocomplete="off">
         <div class="final-field">
-          <div class="final-field-box">
-            <input class="input final-input" id="final-pass" type="password" maxlength="64" spellcheck="false"
-              autocomplete="one-time-code" placeholder="${TEXT.placeholder}" aria-label="${TEXT.placeholder}">
-          </div>
+          <input class="input final-input" id="final-pass" type="password" maxlength="64" spellcheck="false"
+            autocomplete="one-time-code" placeholder="${TEXT.placeholder}" aria-label="${TEXT.placeholder}">
         </div>
         <button class="btn final-btn" id="final-hack" type="submit">${TEXT.button}</button>
       </form>
@@ -156,7 +154,6 @@ function render() {
     el.querySelector('.final-error').textContent = '';
   });
   form.addEventListener('submit', onSubmit);
-  syncClue(); // перерисовка выкинула комментарий из поля — вернуть
 }
 
 // Эндгейм: плашка «ЗА ЗАСЛОН» — обратно к письму
@@ -174,24 +171,25 @@ function renderBeyond() {
   el.querySelector('#final-beyond').addEventListener('click', () => emit('final:beyond'));
 }
 
-// DevTools-квест: дорожка из трёх комментариев от верхнего уровня вглубь (тексты — finalTexts.clues).
-// Каждый раз — заново: так комментарий в поле переживает перерисовку плашки. Пароль собирается из кодов
-// только в момент вставки
-function syncClue() {
-  clues.forEach((node) => node.remove());
-  clues = [];
-  const field = el?.querySelector('.sys-access .final-field-box');
-  if (!state.hints || !field) return;
-  const make = (text, data) => document.createComment(` ${fillText(text, data)} `);
-  const steps = [
-    [document.body, make(TEXT.clues.body)],
-    [document.getElementById('screen-desktop'), make(TEXT.clues.desktop)],
-    [field, make(TEXT.clues.password, { password: decodePassword() })],
-  ];
-  for (const [parent, node] of steps) {
-    parent.prepend(node);
-    clues.push(node);
+// DevTools-квест: дорожка одной веткой в самом верху <body> (тексты — finalTexts.clues):
+//   <!-- подсказка 1 --><div class="trail"><!-- подсказка 2 --><div class="trail">…<!-- пароль --></div></div>
+// Других узлов в ветке нет — даже пробельных. Пароль собирается из кодов только в момент вставки
+function syncTrail() {
+  trail.forEach((node) => node.remove());
+  trail = [];
+  if (!state.hints) return;
+  const comment = (text) => document.createComment(` ${text} `);
+  const texts = [...TEXT.clues];
+  // Изнутри наружу: самый глубокий — пароль, каждый уровень выше — подсказка и блок с тем, что глубже
+  let inner = [comment(fillText(texts.pop(), { password: decodePassword() }))];
+  for (const text of texts.reverse()) {
+    const block = document.createElement('div');
+    block.className = 'trail';
+    block.append(...inner);
+    inner = [comment(text), block];
   }
+  document.body.prepend(...inner);
+  trail = inner;
 }
 
 const decodePassword = () => String.fromCodePoint(
@@ -240,7 +238,7 @@ function wrong(form, text, event) {
   if (event) emit(event);
 }
 
-// Для автора: коды и хеш — от одного пароля (иначе комментарий подскажет не тот пароль)
+// Коды и хеш — от одного пароля (иначе дорожка подскажет не тот пароль)
 async function checkPassword() {
   if (!crypto.subtle) return;
   if ((await sha256(decodePassword())) !== FINAL_PASSWORD_HASH) {

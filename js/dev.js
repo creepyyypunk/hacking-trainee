@@ -17,6 +17,7 @@ import { getLayer, getProgress, getStation } from './modules/map.js';
 import { getStatus as getPhoneStatus } from './modules/phone.js';
 import { getStatus as getRemoteStatus } from './modules/remote/desk.js';
 import { getStatus as getScoutStatus } from './modules/scout.js';
+import { getStatus as getMusicStatus } from './music.js';
 import {
   beginScript, comment, compute, EMOTIONS, endScript, getMode, sayScript, setEmotion,
 } from './sandy.js';
@@ -108,6 +109,7 @@ function build() {
         <dt>геранька</dt><dd data-part="geranka"></dd>
         <dt>финал</dt><dd data-part="final"></dd>
         <dt>Сэнди</dt><dd data-part="sandy"></dd>
+        <dt>музыка</dt><dd data-part="music"></dd>
         <dt>живёт</dt><dd data-part="stats" title="таймеры / циклы / анимации / подписки"></dd>
       </dl>
 
@@ -272,8 +274,9 @@ function refresh() {
   setText(parts.final, `${getFinalStatus()} · заслон ${getBlackwallStatus()}${loadState().finished ? ' · пройдена' : ''}`
     + ` · эндгейм ${getEndgameStatus()}`);
   setText(parts.sandy, MODES[mode]);
+  setText(parts.music, getMusicStatus());
   setText(parts.stats, `${timers} / ${loops} / ${animations} / ${countListeners()}`);
-  setText(parts.sound, isSoundEnabled() ? 'звук: вкл' : 'звук: выкл');
+  setText(parts.sound, isSoundEnabled() ? 'звуки: вкл' : 'звуки: выкл');
   setText(parts.cards, String(countCards()));
 
   mark('speed', String(getSpeed()));

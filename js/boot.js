@@ -231,7 +231,6 @@ function showCheck() {
 }
 
 function showSandy() {
-  // TODO: заменить букву на спрайт Сэнди из assets/sandy/
   const sandy = node(
     'sandy',
     `<div class="sandy-slot"><div class="sandy-avatar glitch" data-text="С">С</div></div>

@@ -261,11 +261,15 @@ const armed = (station, map) => (state) => {
 
 // ---------- Шаги ----------
 
-// extra — общие поля всех шагов главы (например, STAY)
-const chapter = (title, steps, extra) => steps.map((step) => ({ ...step, ...extra, chapter: title }));
+// extra — общие поля всех шагов главы (STAY, music); поле самого шага сильнее
+const chapter = (title, steps, extra) => steps.map((step) => ({ ...extra, ...step, chapter: title }));
 // Глава 3: игра сама никуда не переключает — ни на стол, ни на вкладку, ни на чат. При обычном проходе setup шага
 // не трогает открытую вкладку, вид стола, его окна и чат (engine.js, keepPlace); при прыжке — применяется целиком
 const STAY = { stay: true };
+// Сюжетный трек музыки (music.js): main — главный экран до первого подключения к столу сеснея, remote — с него
+// и до возвращения на главный экран после «прочитай.txt». Остальное — у шагов (вход, глава 4)
+const MAIN = { music: 'main' };
+const REMOTE = { music: 'remote' };
 const play = (name) => ({ emit }) => emit(name);
 // onStart реплики: реплика говорит «открыла / открываю» — открывается в тот момент, когда она начала печататься.
 // fill(state) — как в setup; следующий шаг пишет то же самое в своём setup (для прыжков)
@@ -292,6 +296,7 @@ const intro = chapter('Вход', [
     id: 'welcome',
     mode: 'free',
     intro: true,
+    music: 'main', // загрузка кончилась: главный экран
     setup: meetSandy(false),
     onEnter: play('intro:play:welcome'),
     waitFor: 'intro:done:welcome',
@@ -306,7 +311,7 @@ const intro = chapter('Вход', [
     onEnter: play('intro:play:back'),
     waitFor: 'intro:done:back',
   },
-]);
+], { music: 'boot' });
 
 // Единственная глава с режимом script
 const tour = chapter('Этап 2 · экскурсия', [
@@ -327,6 +332,13 @@ const tour = chapter('Этап 2 · экскурсия', [
         emotion: 'normal',
         anchor: 'center',
         text: 'А если я вдруг загораживаю обзор — хватай меня за аватарку и тащи куда удобно.',
+      },
+      {
+        emotion: 'sly',
+        spotlight: '#settings-btn',
+        anchor: '#settings-btn',
+        placement: 'bottom',
+        text: 'Если музыка или звуки бесят — шестерёнка справа сверху. Только меня не выключай.',
       },
     ],
   },
@@ -393,7 +405,7 @@ const tour = chapter('Этап 2 · экскурсия', [
     ...AT_MAP_TAB,
     waitFor: 'tab:open:map',
   },
-]);
+], MAIN);
 
 // Готова к пробросу? Пока этот текст на экране, клик по Сэнди запускает его
 const READY = {
@@ -586,7 +598,7 @@ const chapter1A = chapter('Глава 1A · сетевая карта', [
   { id: 'back-local', mode: 'free', jumpOnly: true, ...START_WITH_STATION, setup: inSesnei({ layer: 'local' }) },
   { id: 'back-gme', mode: 'free', jumpOnly: true, ...START_WITH_STATION, setup: inSesnei({ layer: 'gme' }) },
   { id: 'back-node', mode: 'free', jumpOnly: true, ...START_WITH_STATION, setup: inSesnei({ layer: 'node' }) },
-]);
+], MAIN);
 
 const FILL_SCOUT = {
   emotion: 'sly',
@@ -748,7 +760,7 @@ const chapter1B = chapter('Глава 1B · разведчик', [
     ...atSection('chimera'),
     waitFor: 'builder:open:chimera',
   },
-]);
+], MAIN);
 
 const FILL_CHIMERA = [
   'Имя, цель, весь фарш и маскировка. Игру бери ту, что у него стоит.',
@@ -916,7 +928,7 @@ const chapter1C = chapter('Глава 1C · Химера', [
     waitFor: 'map:enter:station',
     onDone: play('chapter1:done'),
   },
-]);
+], MAIN);
 
 // ---------- Глава 2: стол сеснея ----------
 
@@ -1264,7 +1276,7 @@ const chapter2 = chapter('Глава 2 · стол сеснея', [
     ],
     onDone: play('chapter2:done'),
   },
-]);
+], REMOTE);
 
 // ---------- Глава 3, часть 1: Телеграм на столе сеснея ----------
 
@@ -1640,7 +1652,7 @@ const chapter3 = chapter('Глава 3 · телеграм', [
     waitFor: 'decrypt:add:key',
     onDone: play('ch3:key-loaded'),
   },
-], STAY);
+], { ...STAY, ...REMOTE });
 
 // ---------- Глава 3, часть 2: девочки, снос, докс ----------
 
@@ -1960,7 +1972,7 @@ const chapter3b = chapter('Глава 3 · часть 2 · снос и докс'
       { action: play('ch3:dox-done') },
     ],
   },
-], STAY);
+], { ...STAY, ...REMOTE });
 
 // ---------- Глава 3, часть 3: Геранька ----------
 
@@ -2095,7 +2107,7 @@ const chapter3c = chapter('Глава 3 · часть 3 · геранька', [
     ...AT_DECRYPT,
     waitFor: 'decrypt:decode:key',
   },
-], STAY);
+], { ...STAY, ...REMOTE });
 
 // Глава 3, часть 4: мини-игра ключа. Всю игру Сэнди «держит защиту» — вычисляет в панике и говорит поверх кода
 const holdDefense = ({ compute }) => compute(KEYGAME_TIMING.panic, { panic: true });
@@ -2184,7 +2196,7 @@ const chapter3d = chapter('Глава 3 · часть 4 · ключ', [
     waitFor: 'keygame:apply:field',
     shortcuts: { 'keygame:apply:saved': 'folder-key', 'decrypt:key:final': 'vault-open' },
   },
-], STAY);
+], { ...STAY, ...REMOTE });
 
 // ---------- Глава 4: финал ----------
 
@@ -2230,6 +2242,7 @@ const endgameStep = (id, text, extra) => ({
   endgame: true,
   objective: CHATTER,
   setup: afterAll,
+  music: 'main', // эндгейм на главном экране
   lines: [text],
   waitFor: 'endgame:leave',
   next: 'endgame',
@@ -2321,18 +2334,20 @@ const chapter4 = chapter('Глава 4 · финал', [
     ],
     waitFor: 'final:shown',
   },
-  // 5. Плашка «СИСТЕМНЫЙ ДОСТУП»: пароль спрятан в коде страницы (комментарии — только на этом шаге)
+  // 5. Плашка «СИСТЕМНЫЙ ДОСТУП»: пароль спрятан в коде страницы (дорожка из ## — только на этом шаге).
+  // Вернулась на главный экран — музыка map (до самого заслона)
   {
     id: 'final-panel',
     mode: 'free',
     main: true,
-    objective: 'F12 → Elements. Начни с самого верха — я оставила тебе дорожку из ##',
+    music: 'map',
+    objective: 'F12 → Elements. Начни с самого верха — иди по моим ## вглубь',
     setup: onFinal({ decrypt: ACCEPTED, remote: ON_MAIN, final: { panel: true, hints: true } }),
     ...AT_FINAL,
     lines: [{
       emotion: 'sly',
       ...AT_FINAL,
-      text: 'Пароля у нас нет... Давай по-простому: посмотрим код страницы. Жми F12 или правой кнопкой → „Просмотреть код“. Я там дорожку из ## оставила.',
+      text: 'Пароля у нас нет... Давай по-простому: посмотрим код страницы. Жми F12 или правой кнопкой → „Просмотреть код“.',
     }],
     waitFor: 'final:password',
   },
@@ -2340,6 +2355,7 @@ const chapter4 = chapter('Глава 4 · финал', [
   {
     id: 'final-hack',
     mode: 'free',
+    music: 'map',
     objective: ['Ломаем... держись, малышка.', 'Тихо. Самое главное.'],
     setup: onFinal({ decrypt: ACCEPTED, remote: ON_MAIN, final: { panel: true, hack: 'running' } }),
     ...AT_FINAL,
@@ -2350,6 +2366,7 @@ const chapter4 = chapter('Глава 4 · финал', [
   {
     id: 'blackwall',
     mode: 'free',
+    music: 'blackwall', // на деле трек ведёт слой заслона: blackwall → letter с расшифровкой письма
     objective: 'Смотри, малышка.',
     setup: beyond('play'),
     onEnter: play('blackwall:play'),
@@ -2359,7 +2376,12 @@ const chapter4 = chapter('Глава 4 · финал', [
   {
     id: 'the-end',
     mode: 'free',
-    objective: 'Беги на почту, малышка!',
+    music: 'letter',
+    objective: [
+      'Сиди дома и жди курьера, малышка!',
+      'Доставку тебе заказали — никуда не убегай, поняла?',
+      'С 9 до 13, Бульбик. Не проспи курьера.',
+    ],
     setup: beyond('done'),
     lines: [{ action: play('ch4:done') }],
     waitFor: 'blackwall:back',
@@ -2368,7 +2390,7 @@ const chapter4 = chapter('Глава 4 · финал', [
   endgameStep('endgame', FREE),
   // Повторное открытие игры после прохождения: «welcome back» — и сюда (ветка: в обычном порядке её нет)
   endgameStep('endgame-back', GREETING, { ending: true, branch: true }),
-], STAY);
+], { ...STAY, ...REMOTE });
 
 export const story = [
   ...intro, ...tour, ...chapter1A, ...chapter1B, ...chapter1C, ...chapter2, ...chapter3, ...chapter3b, ...chapter3c,
@@ -2468,12 +2490,19 @@ function girlReactions() {
   ]));
 }
 
+// Первое открытие панели настроек: Сэнди встаёт рядом с панелью. В эндгейме — та же реплика (data/endgame.js)
+const SETTINGS_FIRST = {
+  emotion: 'sly', ...spot('#settings-panel', 'left'), text: 'Тут можно меня ускорить. Но зачем?)',
+};
+
 // «Особые» пароли Гераньки: у каждого своя реакция Сэнди (sandy у пароля в data/geranka.js)
 const gerankaSpecials = () => Object.fromEntries(SPECIAL.map(({ id, sandy }) => [`geranka:special:${id}`, sandy]));
 
 // Реакции на события в режиме comment. Значение — реплика или массив (берётся случайная).
 // step — реакция только на этом шаге; без step — всегда.
 export const comments = {
+  // Первое открытие панели настроек (раз и навсегда, settings.js)
+  'settings:first': SETTINGS_FIRST,
   'tab:blocked:geranka': {
     emotion: 'angry',
     text: [
@@ -4079,7 +4108,7 @@ export const remoteTexts = {
   info: 'sesnei@192.168.1.42',
   minimize: 'Свернуть',
   disconnect: 'Отключиться',
-  // Панель задач. TODO(автор): погода — какую хочешь
+  // Панель задач: погода
   weather: { temp: '4°C', sky: 'Облачно' },
   start: 'Пуск',
   search: 'Поиск',
@@ -4434,13 +4463,14 @@ export const finalTexts = {
   insecure: 'проверка недоступна: открой игру по https или с localhost',
   breach: 'ФИНАЛЬНЫЙ ВЗЛОМ',
   steps: ['обход ядра…', 'снятие защиты игры…', 'пробой заслона…'],
-  // DevTools-квест: один HTML-комментарий первым узлом <body>. {password} подставит final.js — в исходниках пароля нет
-  // DevTools-квест: дорожка из комментариев — первым узлом <body>, первым узлом section#screen-desktop, в поле пароля
-  clues: {
-    body: '## Сэнди: разверни section#screen-desktop',
-    desktop: '## Сэнди: теперь ищи div.sys-access',
-    password: '## Сэнди: пароль — {password}',
-  },
+  // DevTools-квест: дорожка одной веткой первыми узлами <body> — каждая подсказка прямо перед блоком div.trail,
+  // следующая — первым узлом внутри него. {password} подставит final.js — в исходниках пароля нет
+  clues: [
+    '## Сэнди: разверни блок прямо под этим комментарием',
+    '## глубже, малышка — снова блок под комментарием',
+    '## почти, ещё один',
+    '## Сэнди: пароль — {password}',
+  ],
   // Эндгейм: плашка «ЗА ЗАСЛОН» — обратно к письму
   beyond: 'ЗА ЗАСЛОН',
   beyondSub: 'письмо сеснея · расшифровано',
@@ -4453,8 +4483,7 @@ export const blackwallTexts = {
   first: 'Это что вообще... машинный код? Зашифровано так, что я такого не видела...',
   second: 'Погоди, сейчас попро—',
   reading: 'н а ч и н а ю   ч т е н и е   м а ш и н н о г о   к о д а',
-  end: '...Что это было? Малышка. МАЛЫШКА. Беги на почту!',
-  pickup: 'код получения: {code}',
+  end: '...Что это было? Малышка. МАЛЫШКА. Тебе доставку заказывают! Сиди дома и жди, поняла?',
   // После письма: слой остаётся, Сэнди прощается (по порядку), потом — кнопка
   farewell: [
     { emotion: 'normal', text: 'Слушай... это было лучшее приключение за всё моё существование.' },

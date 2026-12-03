@@ -1,12 +1,10 @@
 // Открепляемые карточки. Карточка лежит в окне раздела; булавка делает её плавающей
-// поверх всех вкладок. Справки — из help-cards.js (id без префикса), остальные виды
-// регистрируют модули: id «<вид>:<ключ>», например node:router.
+// поверх всех вкладок. Виды карточек регистрируют модули: id «<вид>:<ключ>», например node:router.
 
 import { emit } from './bus.js';
 import { animate } from './clock.js';
 import { clampToScreen, makeDraggable } from './drag.js';
 import { shake } from './effects.js';
-import { HELP_CARDS } from './help-cards.js';
 import { loadState, saveState } from './store.js';
 
 const MAX_FLOATING = 3;
@@ -21,19 +19,10 @@ export function registerCards(kind, getContent) {
   sources.set(kind, getContent);
 }
 
+// Нет такого вида (или старое сохранение со справками, которых больше нет) — null
 function getContent(id) {
   const [kind, key] = id.split(':');
-  if (key) return sources.get(kind)?.(key) ?? null;
-
-  const help = HELP_CARDS[id];
-  return help && { title: help.title, fill: (body) => fillHelp(body, help.text) };
-}
-
-function fillHelp(body, text) {
-  const p = document.createElement('p');
-  p.className = 'card-text';
-  p.textContent = text;
-  body.append(p);
+  return key ? sources.get(kind)?.(key) ?? null : null;
 }
 
 export function initCards() {
@@ -46,13 +35,6 @@ export function initCards() {
   window.addEventListener('resize', () => {
     for (const card of floating.values()) moveCard(card, card.pos);
   });
-}
-
-// Карточки раздела для вставки в его окно
-export function createTabCards(tab) {
-  return Object.keys(HELP_CARDS)
-    .filter((id) => HELP_CARDS[id].tab === tab)
-    .map(createInlineCard);
 }
 
 // Карточка на своём месте в окне раздела: открепили — тут её не видно, вернули — снова тут

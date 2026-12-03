@@ -1,7 +1,6 @@
 // Главный экран: шапка, вкладки, окна разделов.
 
 import { emit } from './bus.js';
-import { createTabCards } from './cards.js';
 import { APP_TITLE, PLAYER_IP, TABS } from './config.js';
 
 const LOCK_ICON = `<svg class="tab-lock" viewBox="0 0 12 14" aria-hidden="true"><path d="M3.5 6V4a2.5 2.5 0 0 1 5 0v2"/><rect x="1.5" y="6" width="9" height="7" rx="1.5"/></svg>`;
@@ -91,7 +90,6 @@ function createWindow(id) {
       ${mounts.has(id) ? '' : '<p class="window-stub">раздел ещё не подключён</p>'}
     </div>`;
   el.querySelector('.icon-btn').addEventListener('click', closeTab);
-  el.querySelector('.window-body').append(...createTabCards(id));
   return el;
 }
 
@@ -114,9 +112,10 @@ function unlockTabs(ids) {
   }
 }
 
-// Во время сцен: вкладки и закрытие окна недоступны
+// Во время сцен: вкладки, плашка стола и закрытие окна недоступны. Шестерёнка настроек — доступна
 export function freezeTabs(frozen) {
-  document.querySelector('.topbar').inert = frozen;
+  $('tabs').inert = frozen;
+  $('remote-pill').inert = frozen;
   const head = document.querySelector('.window-head');
   if (head) head.inert = frozen;
 }

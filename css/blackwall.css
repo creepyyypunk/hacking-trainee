@@ -79,13 +79,6 @@
 }
 .bw-line.is-decoding .bw-row > .g { color: rgb(255 255 255 / .75); text-shadow: 1px 0 rgb(229 72 77 / .6); }
 
-.bw-code {
-  margin-top: 28px;
-  color: var(--muted);
-  font: 400 12px var(--mono);
-  letter-spacing: .06em;
-}
-
 /* ---------- Сэнди за заслоном ----------
    Копия аватара (классы sandy-* дают ему тот же вид), текст — свой. Сбоку от письма, не влезает — над ним */
 .bw-sandy.sandy-root {

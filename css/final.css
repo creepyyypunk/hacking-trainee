@@ -59,8 +59,7 @@
 }
 
 .final-form { display: flex; gap: 10px; }
-.final-field { flex: 1; min-width: 0; }
-.final-field-box { display: flex; }
+.final-field { flex: 1; display: flex; min-width: 0; }
 .final-input { flex: 1; min-width: 0; letter-spacing: .1em; }
 .final-btn { flex: none; padding: 0 18px; text-transform: lowercase; }
 .final-error { font-size: 12px; }
@@ -94,3 +93,8 @@
 .final-box.is-beyond { border-color: rgb(229 72 77 / .35); }
 .final-box.is-beyond .final-title { color: var(--danger); }
 .final-go { width: 100%; }
+
+/* ---------- DevTools-квест ----------
+   Дорожка из комментариев и вложенных div.trail в самом верху <body> (final.js, syncTrail): в DOM есть,
+   на экране и в вёрстке — нет */
+.trail { display: none !important; }

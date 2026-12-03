@@ -276,7 +276,6 @@ export const LAYERS = {
           status: 'доступ заблокирован',
           user: 'sesnei (администратор)',
           os: 'Windows 11 Pro 23H2 (обновлялась 2 года назад)',
-          // TODO(автор): железо поменять на реальное
           arch: 'x64',
           cpu: 'Intel Core i5-12400F',
           gpu: 'RTX 3060',
@@ -300,12 +299,12 @@ export const LAYERS = {
         id: 'doxphone', type: 'endpoint', icon: 'smartphone', name: 'доксер-телефон', x: 0.78, y: 0.22,
         config: {
           hostname: 'doxer-phone', ip: '10.13.37.3', mac: 'DE:AD:••:••:••:03', kind: 'смартфон',
-          // Номер выдуманный. TODO(автор): можно поменять — Телеграм сверяет ввод с ним
+          // Номер выдуманный. Телеграм сверяет ввод с ним
           phone: '+7 977 405-61-44',
           os: 'SesneyOS mobile', ports: 'закрыты', status: 'онлайн, без звука',
         },
         // До взлома телефона: █ — смаз
-        partial: { phone: '+7 9██ ███-22-11' },
+        partial: { phone: '+7 9██ ███-61-44' },
       },
       {
         id: 'sesnei-uplink', to: 'node', uplink: true, type: 'transit', icon: 'uplink', x: 0.79, y: 0.79,

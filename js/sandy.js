@@ -5,11 +5,11 @@ import { after, animate, every, finished, loop, now, wait } from './clock.js';
 import { JUNK, makeCodeLine } from './data/breach-code.js';
 import { clampToScreen, makeDraggable } from './drag.js';
 import { fadeOut, shake } from './effects.js';
+import { typingMs } from './settings.js';
 import { resetSpotlight, showSpotlight } from './spotlight.js';
 import { loadState, saveState } from './store.js';
 import { toLine } from './text.js';
 
-const CHAR_MS = 30;          // печать: мс на символ
 const COMMENT_MIN_MS = 3000; // сколько держится комментарий
 const COMMENT_CHAR_MS = 60;
 const NEXT_MIN_MS = 2500;    // …и сколько, если за ним сразу следующий
@@ -500,7 +500,7 @@ function typeLine(id) {
         resolve();
         return false;
       }
-      const count = skipped ? text.length : Math.min(text.length, Math.floor((time - start) / CHAR_MS));
+      const count = skipped ? text.length : Math.min(text.length, Math.floor((time - start) / typingMs()));
       shown.textContent = text.slice(0, count);
       rest.textContent = text.slice(count);
       if (count < text.length) return true;
@@ -755,7 +755,7 @@ async function glitchFace(className, ms) {
 }
 
 // ---------- Лицо ----------
-// Пиксельная заглушка: глаза 5×5 в визоре, причёска — в index.html. TODO: заменить на спрайты из assets/sandy/
+// Пиксельный аватар: глаза 5×5 в визоре, причёска — в index.html.
 // Один рисунок — правый глаз зеркальный; два — левый и правый отдельно.
 
 const EYES = {
