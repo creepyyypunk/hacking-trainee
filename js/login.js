@@ -100,7 +100,7 @@ function makeField(id) {
 
   input.addEventListener('input', (event) => {
     field.clearError();
-    if (event.inputType?.startsWith('insert')) play('key');
+    if (event.inputType?.startsWith('insert')) play('type');
   });
 
   return field;

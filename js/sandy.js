@@ -244,12 +244,15 @@ const holdMs = (line, short) => (short
 // Сюжетная реплика. Завершается, когда её показали и выдержали (или клик по Сэнди — «дальше»),
 // а со сменой шага — сразу (dropStory). hasNext() → true, когда за ней в очереди ещё что-то: тогда держится
 // меньше и не гаснет. spot — место шага: прерванную реплику без anchor договаривает там.
-// onStart — когда реплика начала печататься (зовётся при каждом показе: после реакции она печатается заново)
-export function say(raw, { hasNext, spot: home, onStart } = {}) {
+// onStart — когда реплика начала печататься (зовётся при каждом показе: после реакции она печатается заново).
+// onTyped — когда её допечатали до конца (реакция не перебила печать): только тогда она считается сказанной
+export function say(raw, {
+  hasNext, spot: home, onStart, onTyped,
+} = {}) {
   dropStory();
   return new Promise((resolve) => {
     story = {
-      raw, line: toLine(raw), spot: home, hasNext: hasNext ?? (() => false), resolve, phase: 'wait', shown: false, onStart,
+      raw, line: toLine(raw), spot: home, hasNext: hasNext ?? (() => false), resolve, phase: 'wait', shown: false, onStart, onTyped,
     };
     runStory(story);
   });
@@ -276,6 +279,7 @@ async function runStory(item) {
   item.shown = true;
   item.phase = 'move';
   if (!(await present(item.line, id, target, item.onStart))) return;
+  item.onTyped?.();
   item.phase = 'hold';
   const short = item.hasNext();
   await hold(holdMs(item.line, short));
@@ -385,11 +389,22 @@ export function nudge() {
   return false;
 }
 
+// Напоминание о том, чего сюжет ещё не договорил, молчит — вместо него сюжетная реплика: была на паузе под
+// реакцией — показывается снова (реакцию — прочь); идёт сама — её не трогаем
+export function showStory() {
+  if (!story || !reaction || scriptActive || isMute()) return;
+  reaction = null;
+  runStory(story);
+}
+
 // Текст именно этой реплики сейчас на экране
 export const isSaying = (raw) => !body.hidden && said?.raw === raw && said.id === task;
 
 // На экране реакция (канал reactions): ещё печатается или держится
 export const isReacting = () => Boolean(reaction);
+
+// Молчит: ни сюжета, ни реакции, ни «вычисления», текста на экране нет (реакции idle звучат только тогда)
+export const isQuiet = () => !scriptActive && !computing && !story && !reaction && body.hidden;
 
 // Есть недоговорённая сюжетная реплика (для отладчика)
 export const hasStory = () => Boolean(story);

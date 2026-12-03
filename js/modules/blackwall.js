@@ -528,7 +528,7 @@ async function typeBroken(text) {
       el.textContent = out;
     }
     if (Math.random() < T.stallChance) await wait(T.stallMs);
-    if (ch !== ' ') play('key');
+    if (ch !== ' ') play('type');
     await wait(from + Math.random() * (to - from));
   }
 }

@@ -27,6 +27,7 @@ import * as music from './music.js';
 import * as sandy from './sandy.js';
 import * as screens from './screens.js';
 import * as settings from './settings.js';
+import * as sound from './sound.js';
 import { loadState, saveState } from './store.js';
 import { comments, mapTexts, story } from './story.js';
 import { pick } from './text.js';
@@ -43,9 +44,10 @@ const QUEUE_RETRY = 300; // Сэнди занята сюжетом — пров�
 // Мини-игра ключа (keygame) — до дешифратора: он рисует её в своём окне.
 // Глава 4: плашка финала (final) — после desktop: видна она или нет, решают открытая вкладка и вид стола;
 // заслон (blackwall) — поверх всего; эндгейм (endgame, простой без действий) — последним.
-// Музыка (music) и панель настроек (settings) — только reset: снять слои заслона и гераньки, закрыть панель.
+// Музыка (music), звук (sound) и панель настроек (settings) — только reset: снять слои заслона и гераньки,
+// погасить глитчи и приглушение музыки, закрыть панель.
 const MODULES = [
-  music, settings, effects, sandy, screens, intro, cards, map, phone, girls, scout, builder, keygame, decrypt, tgtool, geranka, remote,
+  music, sound, settings, effects, sandy, screens, intro, cards, map, phone, girls, scout, builder, keygame, decrypt, tgtool, geranka, remote,
   desktop, final, blackwall, endgame,
 ];
 
@@ -58,6 +60,10 @@ let queued = [];    // реакции с queue, ждущие своей очер
 let queueTimer = null;
 let queueShown = -Infinity; // когда показали последнюю из очереди
 let talking = null; // шаг, чья очередь реплик ещё идёт: реакции из очереди её не опережают
+// Сюжетная цепочка текущего шага: { step, typed: Set реплик, допечатанных до конца, told }. told — сказана: ВСЕ
+// реплики допечатаны и показаны до конца (или шаг уже кончился). Действия игрока её сказанной не делают.
+// Напоминания (objective по клику, реакции с remind) звучат только о сказанном — см. isTold
+let chain = null;
 
 // То, что доступно в onEnter/onDone/onAvatarClick и в onStart реплики.
 // apply(fill) — правка состояния посреди шага: fill(state) заполняет пустой state (как setup), модули применяют
@@ -133,6 +139,7 @@ function stop() {
   queueTimer = null; // сам таймер остановил stopAll
   queueShown = -Infinity;
   talking = null;
+  chain = null;
 }
 
 // Мгновенно завершает то, что сейчас идёт: реплику, анимацию, сцену.
@@ -183,6 +190,8 @@ async function runStep(step, live, fresh) {
   current = step;
   spot = step;
   talking = step;
+  chain = { step, typed: new Set(), told: false };
+  markTyped(); // реплик нет (или шаг входа) — сказано сразу
   sandy.dropStory(); // недоговорённое прошлым шагом после реакции уже не вернётся
   sandy.endCompute();
   // «welcome back» — не место в сценарии, прогресс не трогает
@@ -204,6 +213,7 @@ async function runStep(step, live, fresh) {
   if (step.mode === 'script') {
     await runScript(step, live, talk);
     if (talking === step) talking = null;
+    if (chain?.step === step) chain.told = true;
     if (step.waitFor) await live(awaited);
   } else {
     // Реплики ничего не ждут: шаг кончается по событию, а без waitFor — когда всё сказано
@@ -263,8 +273,29 @@ async function runTalk(step, live, talk) {
       continue;
     }
     if (line.anchor) spot = line;
-    await live(sandy.say(line, { spot, hasNext: () => isCurrent() && lineAfter(i), onStart: () => startLine(line, talk) }));
+    await live(sandy.say(line, {
+      spot,
+      hasNext: () => isCurrent() && lineAfter(i),
+      onStart: () => startLine(line, talk),
+      onTyped: () => markTyped(step, line),
+    }));
   }
+}
+
+// Реплика шага допечатана до конца. Допечатаны все — цепочка сказана
+function markTyped(step = current, line = null) {
+  if (chain?.step !== step) return;
+  if (line) chain.typed.add(line);
+  const lines = step.intro ? [] : (step.lines ?? []).filter((item) => !item.action);
+  if (step.mode !== 'script' && lines.every((item) => chain.typed.has(item))) chain.told = true;
+}
+
+// Сказано ли то, о чём напоминают: цепочка шага id договорена. Шаг уже пройден (он раньше текущего) — да
+function isTold(id) {
+  if (!current) return true;
+  if (current.id === id) return chain?.step === current && chain.told;
+  const at = story.findIndex((step) => step.id === id);
+  return at >= 0 && story.indexOf(current) > at;
 }
 
 // calm у шага: очередь шага ждёт, пока Сэнди договорит все реакции — и те, что на экране, и те, что ждут своей
@@ -358,7 +389,9 @@ on('*', (name, data) => {
   if (!running) return;
 
   const line = !isHushed(name) && findComment(name);
-  if (line?.queue) enqueue(line, data);
+  if (line === UNTOLD) sandy.showStory(); // напоминание о недоговорённом — вместо него договариваем сюжет
+  else if (line?.idle) { if (isQuiet()) sandy.comment(line, { data }); } // только если Сэнди молчит
+  else if (line?.queue) enqueue(line, data);
   else if (line) sandy.comment(line, { data });
 
   // Шаг ждёт одну вкладку, а открыли другую
@@ -377,12 +410,21 @@ const isHushed = (name) => (current?.lines ?? [])
 // step у реплики — один шаг или массив; нет поля — подходит всегда. when() — ещё и условие (флаг из сохранения)
 const fitsStep = ({ step, when }) => (!step || [step].flat().includes(current?.id)) && (!when || when());
 
+// Напоминание есть, но то, о чём оно, ещё не договорено (remind у реакции, см. isTold)
+const UNTOLD = Symbol('untold');
+
 function findComment(name) {
   if (current?.endgame) return findEndgame(name);
   const key = name in comments ? name : name.replace(/[^:]+$/, '*');
   const fitting = [comments[key] ?? []].flat().filter(fitsStep);
-  return pick(fitting, key); // список каждый раз новый — помним по ключу
+  // remind у реакции — id шага, чью цепочку она повторяет («говорю же — кэш»): звучит, только когда та договорена
+  const told = fitting.filter(({ remind }) => !remind || isTold(remind));
+  if (fitting.length && !told.length) return UNTOLD;
+  return pick(told, key); // список каждый раз новый — помним по ключу
 }
+
+// Сэнди молчит, и ей нечего сказать в ближайшее время: ни цепочки шага, ни очереди реакций
+const isQuiet = () => !talking && !queued.length && !queueTimer && sandy.isQuiet();
 
 // Эндгейм (endgame у шага): сюжетные реакции молчат, вместо них — data/endgame.js. Ключ ищется с «*» вместо хвоста
 // по одному сегменту: map:open:station → map:open:* → map:*. Не нашлось — тишина; пустой массив — тоже тишина
@@ -395,9 +437,11 @@ function findEndgame(name) {
   return null;
 }
 
-// queue у реакции: такие идут по очереди — не чаще раза в QUEUE_GAP и только когда Сэнди не занята сюжетом
-// (сюжетная реплика договаривается первой). Ничего не теряется: ждут, пока не придёт их черёд
+// queue у реакции: такие идут по очереди — не чаще раза в QUEUE_GAP и только когда Сэнди не занята: сюжетная
+// реплика и реакция, что сейчас на экране, договариваются первыми (новая их не обрывает). Ничего не теряется:
+// ждут, пока не придёт их черёд. Та же реакция уже ждёт или на экране — второй раз не встаёт
 function enqueue(line, data) {
+  if (sandy.isSaying(line) || queued.some((item) => item.line === line)) return;
   queued.push({ line, data });
   drainQueue();
 }
@@ -405,7 +449,7 @@ function enqueue(line, data) {
 function drainQueue() {
   if (queueTimer || !queued.length) return;
   const gap = queueShown + QUEUE_GAP - now();
-  if (gap > 0 || talking || sandy.isBusy()) {
+  if (gap > 0 || talking || sandy.isBusy() || sandy.isReacting()) {
     queueTimer = after(Math.max(gap, QUEUE_RETRY), () => {
       queueTimer = null;
       drainQueue();
@@ -450,7 +494,8 @@ const isOffMain = ({ main }) => Boolean(main) && !final.isShown();
 
 // 0) особое действие шага (onAvatarClick, если игрок там, где идёт шаг);
 // а) печатается — допечатать; б) в очереди шага есть что-то дальше — к нему сразу (sandy.nudge);
-// в) иначе — напоминание, что делать (не на том слое / стол не виден / главный экран закрыт — позвать туда)
+// в) иначе — напоминание, что делать (не на том слое / стол не виден / главный экран закрыт — позвать туда).
+// objective — тоже напоминание: только когда цепочка шага договорена (isTold), до этого клик её только торопит
 on('sandy:click', () => {
   if (!running || !current) return;
   const astray = isAstray(current);
@@ -461,5 +506,5 @@ on('sandy:click', () => {
   else if (astray) emit(`map:astray:${current.layer}`, { layer: mapTexts.layers[current.layer] });
   else if (away) emit(`remote:astray:${remote.isOff() ? 'off' : 'mini'}`);
   else if (offMain) emit(`main:astray:${final.hiddenBy()}`);
-  else if (current.objective) sandy.comment(current.objective);
+  else if (current.objective && isTold(current.id)) sandy.comment(current.objective);
 });

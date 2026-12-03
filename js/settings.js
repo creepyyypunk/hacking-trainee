@@ -10,9 +10,12 @@ const OLD_SOUND_KEY = 'hacking-trainee:sound'; // прежний выключа�
 // Печать Сэнди: мс на символ
 export const TYPING = { normal: 30, fast: 12 };
 
+const SETTINGS_VERSION = 2; // 2 — эффекты стали громче: ползунок «Звуки» по умолчанию 0.8 (1.0 — максимум)
+
 const defaults = () => ({
+  v: SETTINGS_VERSION,
   music: { on: true, volume: 0.35 },
-  sfx: { on: true, volume: 1 },
+  sfx: { on: true, volume: 0.8 },
   typing: 'normal',
   seen: false, // панель уже открывали: реплика Сэнди «Тут можно меня ускорить» — только в первый раз
 });
@@ -25,11 +28,14 @@ function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
     if (saved) {
+      // Старые настройки с нетронутым ползунком (1.0) — к новому значению по умолчанию
+      if (saved.v !== SETTINGS_VERSION && saved.sfx?.volume === 1) saved.sfx.volume = base.sfx.volume;
       return {
         ...base,
         ...saved,
         music: { ...base.music, ...saved.music },
         sfx: { ...base.sfx, ...saved.sfx },
+        v: SETTINGS_VERSION,
       };
     }
     if (localStorage.getItem(OLD_SOUND_KEY) === 'off') base.sfx.on = false;

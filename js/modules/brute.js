@@ -310,7 +310,7 @@ async function pressStop() {
   const stop = getView()?.mainEl.querySelector('.brute-stop');
   if (!stop) return;
   stop.disabled = true;
-  play('key');
+  play('key', { duck: true });
   const mint = (alpha) => `rgb(124 224 195 / ${alpha})`;
   await finished(animate(stop, [
     { transform: 'none', borderColor: mint(0.3), backgroundColor: mint(0) },

@@ -30,7 +30,7 @@
 import {
   BRUTE_SAMPLE, CHIMERA_PARTS, CHIMERA_SAMPLE, TARGET,
 } from './data/builder.js';
-import { KEY_CHAT } from './data/chats.js';
+import { CHATS, KEY_CHAT } from './data/chats.js';
 import { CHATTER, FREE, GREETING } from './data/endgame.js';
 import { FINAL_KEY } from './data/secrets.js';
 import { SPECIAL } from './data/geranka.js';
@@ -348,7 +348,7 @@ const tour = chapter('Этап 2 · экскурсия', [
     objective: 'Экскурсия идёт. Кликай дальше, не зевай.',
     setup: onDesktop('all'),
     lines: [
-      atTab('map', 'normal', 'Сетевая карта. Все железяки вокруг как на ладони: компы, телефоны, чужие чайники. Тут мы и нароем сеснея.'),
+      atTab('map', 'normal', 'Сетевая карта. Все железяки вокруг как на ладони: компы, телефоны, чужие чайники. Кто к чему подключён — всё тут видно.'),
       atTab('builder', 'happy', 'Конструктор. Клепаем тут зверушек: трояны, руткиты и кое-что пострашнее. Как лего, только незаконно. Шучу. Наверное.'),
       atTab('decrypt', 'normal', 'Дешифратор. Всякую зашифрованную муть превращаем обратно в человечье. Я при этом иногда потею — не смотри.'),
       atTab('telegram', 'sly', 'Телеграм. Сносы, доксы и прочая бытовая магия. Сюда мы ещё завалимся, обещаю.'),
@@ -972,6 +972,22 @@ const IN_NOTEPAD = { ...GOT_DUMP, windows: ['explorer', 'notepad'] };
 
 const AT_EXPLORER = atApp('explorer');
 const AT_NOTEPAD = atApp('notepad');
+
+// Глава 2 до шага «пошарь в блокноте» (decrypt-key): Блокнот, открытый тут, — ранний заход
+const BEFORE_NOTEPAD = ['remote-connect', 'remote-desk', 'explorer-open', 'folder-locked', 'brute-open', 'brute-form',
+  'brute-filled', 'brute-tried-rockyou', 'brute-tried-two', 'brute-failed', 'folder-scan', 'dump-ready', 'decrypt-ready',
+  'decrypt-analyze'];
+
+// «Нужен ключ… пошарь в блокноте» — у decrypt-key и у его ветки notes-again
+const NEED_KEY = {
+  emotion: 'normal',
+  ...AT_KEY,
+  text: [
+    'Нужен ключ. Сесней его где-то хранит — пошарь в блокноте.',
+    'AES и ключ. Сесней его где-то хранит — пошарь в блокноте.',
+    'Без ключа никак. Сесней его где-то хранит — пошарь в блокноте, малышка.',
+  ],
+};
 const AT_TELEGRAM = atApp('telegram');
 
 const FILL_BRUTE = [
@@ -1221,23 +1237,46 @@ const chapter2 = chapter('Глава 2 · стол сеснея', [
     setup: onRemote({ tab: 'decrypt', remote: GOT_DUMP, builder: BRUTE_FAILED, decrypt: ANALYZED }),
     ...AT_KEY,
     lines: [
-      {
-        emotion: 'normal',
-        ...AT_KEY,
-        text: [
-          'Нужен ключ. Сесней его где-то хранит — пошарь в блокноте.',
-          'AES и ключ. Сесней его где-то хранит — пошарь в блокноте.',
-          'Без ключа никак. Сесней его где-то хранит — пошарь в блокноте, малышка.',
-        ],
-      },
+      NEED_KEY,
       { emotion: 'sly', ...AT_NOTEPAD, text: 'Блокнот — на панели задач у него на столе.' },
     ],
+    // Заметки она уже читала раньше (флаг notesRead в сохранении) — на ветку notes-again
+    onEnter: ({ emit }) => {
+      if (loadState().notesRead) emit('ch2:notes-read');
+    },
     waitFor: 'remote:open:notepad',
     // Блокнот уже открыт на столе — игрок сразу кликает по заметкам
     shortcuts: {
-      ...Object.fromEntries(['movies', 'games', 'shop', 'keys'].map((id) => [`remote:note:${id}`, 'notepad-open'])),
+      'ch2:notes-read': 'notes-again',
+      ...Object.fromEntries(['fear', 'movies', 'games', 'shop', 'keys'].map((id) => [`remote:note:${id}`, 'notepad-open'])),
       'remote:note:gift': 'gift-note',
     },
+  },
+  // Ветка (branch): в заметках она уже была — сразу к «подарку». Повторное открытие «подарка» ведёт сюжет дальше
+  {
+    id: 'notes-again',
+    mode: 'free',
+    branch: true,
+    next: 'gift-note',
+    objective: [
+      'Блокнот, заметка „подарок“. Глянь её ещё раз.',
+      'Открой снова „подарок“ в блокноте, малышка.',
+    ],
+    setup: onRemote({ tab: 'decrypt', remote: GOT_DUMP, builder: BRUTE_FAILED, decrypt: ANALYZED }),
+    ...AT_KEY,
+    lines: [
+      NEED_KEY,
+      {
+        emotion: 'sly',
+        ...AT_NOTEPAD,
+        text: [
+          'Ты же уже была в заметках... Глянь ещё раз „подарок“, там что-то странное.',
+          'Ты ж уже листала его заметки. Открой-ка снова „подарок“ — там что-то нечисто.',
+          'Заметки ты уже видела, шпионка) Глянь ещё раз „подарок“ — с ним что-то не так.',
+        ],
+      },
+    ],
+    waitFor: 'remote:note:gift',
   },
   // 6. Блокнот
   {
@@ -1303,6 +1342,7 @@ const HACKED = { status: 'open' };
 const FORWARD = { ...HACKED, forward: true };
 const GOT_SMS = { ...FORWARD, sms: 1 };
 const SIGNED = { tg: 'in' };                                   // вошли в секретный аккаунт
+const FIRST_CHAT = CHATS[0]?.id ?? null;                       // верхний в списке: его и открывают первым
 const IN_CACHE = { ...SIGNED, windows: ['notepad', 'telegram', 'explorer'], folder: 'cache' }; // проводник у cache.tdb
 const RESTORED = { ...IN_CACHE, windows: ['notepad', 'explorer', 'telegram'], history: 'restored' };
 // Дешифратор: cache.tdb загружен / проанализирован / история восстановлена / ключ загружен
@@ -1481,7 +1521,8 @@ const chapter3 = chapter('Глава 3 · телеграм', [
     ],
     waitFor: 'tg:chat',
   },
-  // 10. История очищена — но кэш остался
+  // 10. История очищена — но кэш остался. Шаг начинается с открытия ПЕРВОГО очищенного чата; переключение на другой
+  // чат цепочку не перебивает (реакция tg:chat — напоминание, ждёт, пока цепочка договорена)
   {
     id: 'tg-cleared',
     mode: 'free',
@@ -1490,7 +1531,7 @@ const chapter3 = chapter('Глава 3 · телеграм', [
       'Проводник → AppData → Telegram → tdata → cache.',
       'Кэш телеги, малышка. AppData, помнишь? Там, в tdata.',
     ],
-    setup: onTelegram({ remote: SIGNED, phone: GOT_SMS }),
+    setup: onTelegram({ remote: { ...SIGNED, chat: FIRST_CHAT }, phone: GOT_SMS }), // первый чат открыт — пусто
     ...AT_TG_CLEARED,
     lines: [
       {
@@ -2475,20 +2516,36 @@ const AFTER_RESTORE = CH3.slice(CH3.indexOf(TG_CLEARED.at(-1)) + 1);
 // Файл в кэше телеги: сам по себе — по имени, а пока ищем cache.tdb — подсказка на него
 const cacheFile = (text, hint) => [
   { step: NOT_CLEARED, emotion: 'normal', text },
-  { step: TG_CLEARED, emotion: 'normal', text: hint },
+  { step: TG_CLEARED, remind: 'tg-cleared', emotion: 'normal', text: hint },
 ];
+// Путь к кэшу (AppData → Telegram → tdata): «да-да, сюда» — только когда Сэнди уже сказала про AppData
+const TO_CACHE = { step: TG_CLEARED, remind: 'tg-cleared', emotion: 'happy' };
 
-// Реакции Сэнди на каждую девочку и её второй аккаунт: tg:new:<girl|alt>:<id> — пришло её первое сообщение
-// (queue: по очереди, сюжет не перебивают), tg:open:<girl|alt>:<id> — открыла её чат. Текст — один и тот же массив,
-// поэтому варианты не повторяются, откуда бы реакция ни пришла
+// Реакции Сэнди на каждую девочку и её второй аккаунт — только когда игрок открыл её чат (tg:open:<girl|alt>:<id>):
+// пока чат не открыт, Сэнди не знает, что там. queue — по очереди: текущую реплику не обрывают, ждут, пока она
+// договорена (открыла один чат и тут же другой — сначала про первую, потом про вторую)
 function girlReactions() {
   return Object.fromEntries(GIRLS.flatMap(({ id, sandy, alt }) => [
-    [`tg:new:girl:${id}`, { ...sandy, queue: true }],
-    [`tg:open:girl:${id}`, sandy],
-    [`tg:new:alt:${id}`, { ...alt.sandy, queue: true }],
-    [`tg:open:alt:${id}`, alt.sandy],
+    [`tg:open:girl:${id}`, { ...sandy, queue: true }],
+    [`tg:open:alt:${id}`, { ...alt.sandy, queue: true }],
   ]));
 }
+
+// Пришло первое сообщение девочки (tg:new:<girl|alt>:<id>): про содержание — ни слова, только нейтральное
+// «ещё одна пишет», и то лишь если Сэнди сейчас молчит (idle)
+const NEW_GIRL = {
+  idle: true,
+  emotion: 'sly',
+  text: ['Ещё одна пишет...', 'О, ещё кто-то пишет...', 'Опять уведомление. Ещё одна?'],
+};
+const NEW_ALT = {
+  idle: true,
+  emotion: 'sly',
+  text: ['Опять кто-то пишет...', 'Снова пишут. Ну-ну...', 'Ещё сообщение... Кто на этот раз?'],
+};
+
+// Фейковый ключ из заметки «ключи» в поле ключа дешифратора
+const fakeKey = (text) => ({ emotion: 'sly', ...AT_KEY, text });
 
 // Первое открытие панели настроек: Сэнди встаёт рядом с панелью. В эндгейме — та же реплика (data/endgame.js)
 const SETTINGS_FIRST = {
@@ -2504,6 +2561,7 @@ export const comments = {
   // Первое открытие панели настроек (раз и навсегда, settings.js)
   'settings:first': SETTINGS_FIRST,
   'tab:blocked:geranka': {
+    remind: 'tour', // «я же сказала» — про экскурсию
     emotion: 'angry',
     text: [
       'Я же сказала — не трогай.',
@@ -2855,6 +2913,16 @@ export const comments = {
       'Всё нужное — на панели. Пуск оставь в покое.',
     ],
   },
+  // Блокнот раньше шага «пошарь в блокноте»: читать можно, но Сэнди зовёт к Проводнику
+  'remote:open:notepad': {
+    step: BEFORE_NOTEPAD,
+    emotion: 'sly',
+    ...AT_EXPLORER,
+    text: [
+      'Сразу в заметки? Шпионка) Ладно, но вообще я бы начала с проводника.',
+      'Блокнот потом, малышка. Сначала глянем, что у него в папках.',
+    ],
+  },
   'remote:blocked:telegram': {
     emotion: 'normal',
     text: [
@@ -2915,7 +2983,7 @@ export const comments = {
       emotion: 'sly',
       text: ['AppData. Нормальные люди сюда не лезут. Мы — лезем.', 'Системная папка. Тут программы прячут свои секретики.'],
     },
-    { step: TG_CLEARED, emotion: 'happy', text: ['Да-да, сюда. Дальше — Telegram.', 'Тепло! Теперь в Telegram.'] },
+    { ...TO_CACHE, text: ['Да-да, сюда. Дальше — Telegram.', 'Тепло! Теперь в Telegram.'] },
   ],
   'remote:folder:telegram': [
     {
@@ -2923,7 +2991,7 @@ export const comments = {
       emotion: 'sly',
       text: ['Папка телеги. Сесней и тут наследил.', 'Telegram... Ну-ка, что он тут хранит.'],
     },
-    { step: TG_CLEARED, emotion: 'happy', text: ['Горячо. Теперь tdata.', 'Дальше — tdata, малышка.'] },
+    { ...TO_CACHE, text: ['Горячо. Теперь tdata.', 'Дальше — tdata, малышка.'] },
   ],
   'remote:folder:tdata': [
     {
@@ -2931,7 +2999,7 @@ export const comments = {
       emotion: 'sly',
       text: ['tdata — тут телега хранит всё самое вкусное.', 'tdata... Запомни это место, малышка.'],
     },
-    { step: TG_CLEARED, emotion: 'happy', text: ['Почти! Внутри — cache.', 'Ещё чуть-чуть: папка cache.'] },
+    { ...TO_CACHE, text: ['Почти! Внутри — cache.', 'Ещё чуть-чуть: папка cache.'] },
   ],
   // Саму папку cache на шагах TG_CLEARED ждёт сюжет — там реакции нет
   'remote:folder:cache': [
@@ -3190,6 +3258,7 @@ export const comments = {
     },
     {
       step: 'brute-failed',
+      remind: 'brute-failed',
       emotion: 'sly',
       ...AT_REMOTE_SCAN,
       text: ['Жми „Сканировать“, малышка.', 'Не пароль, говорю ж. Сканируй.', '„Сканировать“ — вот она.'],
@@ -3211,13 +3280,14 @@ export const comments = {
     ],
   },
   'remote:note:gift': [],
-  // «Кого бояться»: аджика — и шесть раз Бульбик под разными титулами (текст заметки — автора, data/notes.js)
+  // «Кого бояться»: все семь пунктов — Бульбик под разными прозвищами, Аджика тоже (текст заметки — автора, data/notes.js)
   'remote:note:fear': {
     emotion: 'sly',
     text: [
-      'Подожди... тут шесть раз ты и одна аджика. Сесней знает, кого бояться.',
+      'Подожди... тут же весь список — это ты. Сесней боится только одного человека, малышка)',
+      'Аджика, Император, Комиссар... У тебя больше титулов, чем у королевы',
+      'Семь пунктов, и все — ты. Правильно боится, я бы тоже боялась',
       'Император Бульбик. Комиссар Бульбик. Уважаю, малышка.',
-      'Аджика в одном списке с тобой. Это комплимент или угроза?',
     ],
   },
   'remote:note:*': {
@@ -3295,6 +3365,7 @@ export const comments = {
   },
   // Все словари уже пусты, а она запускает ещё
   'builder:brute:again': {
+    remind: 'brute-failed', // «говорю же, сканируй» — только когда Сэнди уже договорила про скан
     emotion: 'normal',
     ...AT_REMOTE_SCAN,
     text: [
@@ -3338,15 +3409,33 @@ export const comments = {
       ],
     },
   ],
-  'decrypt:key:fake': {
-    emotion: 'sly',
-    ...AT_KEY,
-    text: [
-      'Ты правда думала, что он хранит ключ в заметке „ключи“? Хотя... это же сесней.',
-      'Ключ из заметки „ключи“. Логично. Но нет.',
-      'Ха. Это было бы слишком просто даже для сеснея.',
-    ],
-  },
+  // Ключ из заметки «ключи» (data/notes.js): у каждого своя реакция — decrypt:key:fake:<ключ>.
+  // Новый ключ в заметке без своей реакции — общая (decrypt:key:fake:*)
+  'decrypt:key:fake:C00K-1E5A-FE00-0001': fakeKey([
+    'Сейф? У сеснея? Что он там хранит, печеньки?',
+    'C00KIE, ну конечно. Сейф с печеньками. Мило, но мимо.',
+  ]),
+  'decrypt:key:fake:GARA-GE00-N0PE-0000': fakeKey([
+    'Ключ от несуществующего гаража. Логично',
+    'Гаража нет, а ключ есть. Сесней, ты философ.',
+  ]),
+  'decrypt:key:fake:1234-5678-9ABC-DEF0': fakeKey([
+    '„От всего на свете“, а от папки — нет. Мимо',
+    'От всего на свете, ага. Кроме того, что нам надо.',
+  ]),
+  'decrypt:key:fake:QWER-TYUI-ASDF-ZXCV': fakeKey([
+    'Он просто провёл пальцем по клавиатуре',
+    'QWERTY... „Запасной от запасного“. Сесней, ну ты и халтурщик.',
+  ]),
+  'decrypt:key:fake:L0VE-L0VE-L0VE-L0VE': fakeKey([
+    'От сердечка... мило. Но не то, малышка',
+    'Сплошная любовь. Папке, увы, не нравится.',
+  ]),
+  'decrypt:key:fake:*': fakeKey([
+    'Ты правда думала, что он хранит ключ в заметке „ключи“? Хотя... это же сесней.',
+    'Ключ из заметки „ключи“. Логично. Но нет.',
+    'Ха. Это было бы слишком просто даже для сеснея.',
+  ]),
 
   // ---------- Глава 3: Телеграм и доксер-телефон ----------
 
@@ -3402,9 +3491,11 @@ export const comments = {
     emotion: 'happy',
     text: ['Во, так-то лучше.', 'Вот, другое дело.', 'Умничка. Теперь всё прилетит нам.'],
   },
-  // История ещё очищена — в любом чате пусто
+  // История ещё очищена — в любом чате пусто. «Говорю же — кэш» — только когда цепочка tg-cleared договорена
+  // («Почистил, жук.» → «…помнишь AppData?»); до этого переключение чатов её не перебивает
   'tg:chat': {
     step: TG_CLEARED,
+    remind: 'tg-cleared',
     emotion: 'sly',
     text: [
       'Тоже пусто. Везде подчистил, параноик.',
@@ -3713,6 +3804,7 @@ export const comments = {
   },
   // Плашка: пароль
   'final:empty': {
+    remind: 'final-panel', // «пароль в коде, F12» — только когда Сэнди уже сказала про код страницы
     emotion: 'normal',
     ...AT_FINAL,
     text: ['Пустым не взломаешь. Пароль — в коде, малышка.', 'Сначала найди пароль. F12, помнишь?', 'А вписать?'],
@@ -3742,8 +3834,10 @@ export const comments = {
       'Сначала снос, малышка. Докс — десерт.',
     ],
   },
-  // Девочки и их вторые аккаунты: пишет (уведомление — по очереди, не чаще раза в 4 с) и открыла её чат —
-  // Сэнди про неё саму, по её легенде (реакции — sandy у девочки в data/girls.js; варианты общие, без повторов)
+  // Девочки и их вторые аккаунты. Пишет — нейтральное «ещё одна пишет» (только если Сэнди молчит); открыла её чат —
+  // Сэнди про неё саму, по её легенде, по очереди (реакции — sandy у девочки в data/girls.js)
+  'tg:new:girl:*': NEW_GIRL,
+  'tg:new:alt:*': NEW_ALT,
   ...girlReactions(),
   // Открыла чат девочки, а ей пора слать ссылку на бота
   'tg:open:link': {

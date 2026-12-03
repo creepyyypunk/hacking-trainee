@@ -276,7 +276,7 @@ function watchNativeDrop(zone) {
 
 function onAnalyze() {
   if (!state.selected || state.running) return;
-  play('key');
+  play('key', { duck: true });
   if (state.analyzed.includes(state.selected)) {
     view.render(); // уже знаем ответ
     return;
@@ -302,7 +302,7 @@ async function showResult(file, animated) {
     addText(list, 'dt', '', label);
     const dd = addText(list, 'dd', danger ? 'is-danger' : '', animated ? '' : value);
     if (animated) {
-      play('key');
+      play('key', { duck: true });
       await decryptText(dd, value, T.resultRow);
     }
   }
@@ -326,7 +326,7 @@ function addRestore(box, file) {
     button.disabled = state.restoring;
     button.addEventListener('click', () => {
       if (state.restoring) return;
-      play('key');
+      play('key', { duck: true });
       emit('decrypt:restore', { file: id });
     });
   }
@@ -358,7 +358,7 @@ async function playRestore() {
   play('dot');
   for (const line of file.restore.log) {
     decryptText(addText(log, 'li', '', ''), `› ${line}`, T.lineDecrypt);
-    play('key');
+    play('key', { duck: true });
     await wait(T.restoreLine);
   }
   await wait(T.restoreHold);
@@ -384,7 +384,7 @@ function addDecode(box, file) {
   button.disabled = running;
   button.addEventListener('click', () => {
     if (state.decode === 'running') return;
-    play('key');
+    play('key', { duck: true });
     emit(`decrypt:decode:${state.selected}`);
   });
   if (state.decode === 'off') return;
@@ -423,7 +423,7 @@ async function playDecode() {
       fill.style.transform = `scaleX(${decodeFill})`;
       decodeAnim = animate(fill, { transform: [`scaleX(${from})`, `scaleX(${decodeFill})`] }, { duration: T.decodeLine, easing: 'linear' });
     }
-    play('key');
+    play('key', { duck: true });
     await wait(T.decodeLine);
     if (state.decode !== 'running') return; // прервали
   }
@@ -480,7 +480,7 @@ async function playLayers() {
         transform: [`scaleX(${(layerLines - 1) / log.length})`, `scaleX(${layerLines / log.length})`],
       }, { duration: T.layersLine, easing: 'linear' });
     }
-    play('key');
+    play('key', { duck: true });
     await wait(T.layersLine);
   }
   layerResult = true;
@@ -573,7 +573,8 @@ function tryKey(form, input, error) {
   shake(form, 4, T.keyShake);
   play('error');
   if (!key) return;
-  emit(FAKE_KEYS.includes(key) ? 'decrypt:key:fake' : 'decrypt:key:wrong', { key });
+  // Ключ из заметки «ключи» — у каждого своя реакция Сэнди (decrypt:key:fake:<ключ>)
+  emit(FAKE_KEYS.includes(key) ? `decrypt:key:fake:${key}` : 'decrypt:key:wrong', { key });
 }
 
 // ---------- Анализ ----------
@@ -600,7 +601,7 @@ async function playAnalyze() {
   for (const line of file.log) {
     const item = addText(log, 'li', '', '');
     decryptText(item, `› ${line}`, T.lineDecrypt);
-    play('key');
+    play('key', { duck: true });
     await wait(T.line);
   }
   await showResult(file, true);

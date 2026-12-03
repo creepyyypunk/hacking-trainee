@@ -9,6 +9,7 @@ import { emit } from '../../bus.js';
 import { DOCS, FOLDERS } from '../../data/files.js';
 import { BROKEN, getNote, NOTES } from '../../data/notes.js';
 import { play } from '../../sound.js';
+import { saveState } from '../../store.js';
 import { remoteTexts } from '../../story.js';
 import { render as renderWin, state } from './core.js';
 
@@ -61,8 +62,10 @@ function createItem(id, title, date) {
   return button;
 }
 
-// Уже открытую — не перерисовываем, но событие шлём: шаг, который её ждёт, не должен застрять
+// Уже открытую — не перерисовываем, но событие шлём: шаг, который её ждёт, не должен застрять.
+// notesRead в сохранении — заметки уже читали: дошла до «пошарь в блокноте», а она там уже была (story.js, notes-again)
 function openNote(id) {
+  saveState({ notesRead: true });
   if (id !== state.note) {
     play('key');
     state.note = id;

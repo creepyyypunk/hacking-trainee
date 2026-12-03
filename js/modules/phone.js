@@ -13,7 +13,7 @@ import { freezeTabs } from '../desktop.js';
 import { decryptText } from '../effects.js';
 import { PHONE_TIMING as T } from '../remote-config.js';
 import { compute } from '../sandy.js';
-import { play } from '../sound.js';
+import { play, startGlitch } from '../sound.js';
 import { phoneTexts as TEXT } from '../story.js';
 import { fillText } from '../text.js';
 
@@ -176,6 +176,7 @@ async function playHack() {
   freezeTabs(true);
   compute(T.hack + T.reveal, { glitch: true });
   play('dot');
+  const stopSound = startGlitch('hack_glitch');
 
   const stopJolts = every(T.hackJoltEvery, () => {
     phoneCards().forEach((card) => jolt(card.querySelector('.card-inner')));
@@ -183,6 +184,7 @@ async function playHack() {
   });
   await wait(T.hack);
   stopJolts();
+  stopSound();
 
   state.status = 'open';
   refreshCards(CARD);

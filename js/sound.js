@@ -1,18 +1,45 @@
 // Звуковые эффекты: тихие и мягкие, синтез через Web Audio API. Идут через шину эффектов общего микшера (audio.js):
 // громкость и выключатель — в настройках (settings.js). Музыка — отдельно, music.js.
-// Любой звук можно заменить файлом assets/sounds/<имя>.mp3 (key, dot, confirm, error, notify, tick, tickHigh, launch, boom):
-// если файл есть — играет он, если нет — синтез из SYNTH.
+// Любой звук можно заменить файлом assets/sounds/<имя>.mp3 (type, key, dot, node, confirm, error, notify, tick, tickHigh,
+// launch, boom): если файл есть — играет он, если нет — синтез из SYNTH.
+// Глитчи (GLITCHES) — только файлы: startGlitch() играет их на время сцены и плавно гасит.
+// Важные короткие эффекты (DUCKING, или play(имя, { duck: true })) приглушают музыку на время звука (audio.js).
 
-import { getAudio, sfxBus } from './audio.js';
+import {
+  duckShort, getAudio, holdDuck, resetDuck, sfxBus,
+} from './audio.js';
 import { getSettings, setSetting } from './settings.js';
 
 const SOUNDS_DIR = new URL('../assets/sounds/', import.meta.url);
+
+// Громкость звука относительно синтеза в SYNTH (и файла как есть). Печать и клавиши остаются тихими
+const LOUD = 1.9;
+const GAIN = { type: 1 };
+const GLITCH_GAIN = 1.3;
+const GLITCH_FADE = 0.6; // затухание глитча по концу сцены, с
+
+// Глитч-звуки сцен: мега-проброс (hop) и короткие взломы Сэнди — щит, доксер-телефон, ханипот (hack)
+const GLITCHES = ['hop_glitch', 'hack_glitch'];
+
+// Какие эффекты приглушают музыку сами (остальные — только с { duck: true })
+const DUCKING = new Set(['dot', 'node', 'confirm', 'error', 'notify', 'tick', 'tickHigh', 'launch', 'boom']);
+
+// Длина синтезированных звуков, с — сколько держать приглушение музыки
+const LENGTH = {
+  type: 0.03, key: 0.03, dot: 0.2, node: 0.09, confirm: 1.05, error: 0.22, notify: 0.53,
+  tick: 0.06, tickHigh: 0.09, launch: 1.3, boom: 1.3,
+};
 
 // ---------- Синтез ----------
 // Каждая функция получает контекст, выход и время старта.
 
 const SYNTH = {
-  // Клавиша: едва слышный приглушённый щелчок
+  // Печать (клавиши на входе, Сэнди за заслоном): едва слышный приглушённый щелчок
+  type(audio, out, t) {
+    noise(audio, out, t, { length: 0.03, volume: 0.22, cutoff: 750 });
+  },
+
+  // Клик интерфейса и строки логов: тот же щелчок (громче — через GAIN)
   key(audio, out, t) {
     noise(audio, out, t, { length: 0.03, volume: 0.22, cutoff: 750 });
   },
@@ -21,6 +48,12 @@ const SYNTH = {
   dot(audio, out, t) {
     tone(audio, out, t, { freq: 210, freqTo: 130, length: 0.2, volume: 0.45 });
     noise(audio, out, t, { length: 0.04, volume: 0.18, cutoff: 400 });
+  },
+
+  // Появился узел на карте: короткий мягкий «блип» — слышен поверх музыки и в сплошной волне узлов
+  node(audio, out, t) {
+    tone(audio, out, t, { freq: 980, freqTo: 760, type: 'triangle', length: 0.09, volume: 0.16, attack: 0.004 });
+    noise(audio, out, t, { length: 0.025, volume: 0.1, cutoff: 1800 });
   },
 
   // Галочка: две мягкие ноты вверх, с долгим затуханием
@@ -136,26 +169,79 @@ async function loadFile(name) {
   }
 }
 
-Object.keys(SYNTH).forEach(loadFile);
+[...Object.keys(SYNTH), ...GLITCHES].forEach(loadFile);
 
 // ---------- Воспроизведение ----------
 
+// Выход звука со своей громкостью
+function output(audio, volume) {
+  const gain = audio.createGain();
+  gain.gain.value = volume;
+  gain.connect(sfxBus());
+  return gain;
+}
+
 // До первого действия пользователя Chrome звук не пустит: такие звуки пропускаем,
-// иначе они накопятся и сыграют все разом
-export function play(name) {
+// иначе они накопятся и сыграют все разом.
+// duck — приглушить музыку на время звука (по умолчанию — как в DUCKING)
+export function play(name, { duck = DUCKING.has(name) } = {}) {
   if (!getSettings().sfx.on) return;
   const audio = getAudio();
   if (!audio) return;
-  const out = sfxBus();
+  const out = output(audio, GAIN[name] ?? LOUD);
+  let length = LENGTH[name];
 
   if (buffers[name]) {
     const source = audio.createBufferSource();
     source.buffer = buffers[name];
     source.connect(out);
     source.start();
+    length = buffers[name].duration;
   } else {
     SYNTH[name](audio, out, audio.currentTime);
   }
+  if (duck) duckShort(length);
+}
+
+// ---------- Глитчи ----------
+
+const glitching = new Set(); // идущие глитчи: функции остановки
+
+// Глитч-звук сцены (name — из GLITCHES). Музыка на это время приглушена. Возвращает stop(): плавно гасит звук
+// (GLITCH_FADE) и возвращает музыку; кончился сам — музыка возвращается сама. Нет файла или звук выключен — тишина
+export function startGlitch(name) {
+  const audio = getAudio();
+  if (!audio || !getSettings().sfx.on || !buffers[name]) return () => {};
+  const gain = output(audio, GLITCH_GAIN);
+  const source = audio.createBufferSource();
+  source.buffer = buffers[name];
+  source.connect(gain);
+  const release = holdDuck();
+  let playing = true;
+  const stop = (fade = GLITCH_FADE) => {
+    if (!playing) return;
+    playing = false;
+    glitching.delete(stop);
+    release();
+    const now = audio.currentTime;
+    gain.gain.setValueAtTime(GLITCH_GAIN, now);
+    gain.gain.linearRampToValueAtTime(0, now + fade);
+    source.stop(now + fade + 0.05);
+  };
+  source.onended = () => {
+    playing = false;
+    glitching.delete(stop);
+    release();
+  };
+  glitching.add(stop);
+  source.start();
+  return () => stop();
+}
+
+// Прыжок отладчиком: сцены оборваны — глитчи гаснут быстро, приглушение музыки снимается
+export function reset() {
+  glitching.forEach((stop) => stop(0.15));
+  resetDuck();
 }
 
 // ---------- Выключатель (отладчик; в игре — панель настроек) ----------

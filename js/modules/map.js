@@ -15,7 +15,7 @@ import { decryptText, fadeOut, glitch, shake } from '../effects.js';
 import { BREACH, MAP_TIMING as T } from '../map-config.js';
 import { compute } from '../sandy.js';
 import { createSmear, fillSmeared } from '../smear.js';
-import { play } from '../sound.js';
+import { play, startGlitch } from '../sound.js';
 import { saveState } from '../store.js';
 import { mapTexts } from '../story.js';
 import { fillText } from '../text.js';
@@ -727,7 +727,7 @@ function playScan() {
       const el = showNode(node, { from: burst });
       links.filter((link) => link.includes(node.id)).forEach(([a, b]) => graph.addLink(a, b));
       if (!isLocked(node) && !node.small) decryptText(el.querySelector('.node-ip'), node.config.ip, T.scanDecrypt);
-      play(burst ? 'key' : 'dot');
+      play('node');
       await wait(every);
     }
 
@@ -753,6 +753,7 @@ function playBreach() {
     desktop.inert = true;
     body.classList.add('is-breach');
     desktop.classList.add('is-breach'); // прячет и откреплённые карточки
+    const stopSound = startGlitch('hop_glitch');
     await runBreach({
       rect: root.getBoundingClientRect(),
       titleEl,
@@ -768,6 +769,7 @@ function playBreach() {
         switchLayer('node');
       },
     });
+    stopSound();
     desktop.inert = false;
   }).then(() => emit('map:breach:done'));
 }
@@ -778,12 +780,14 @@ function playCrack() {
     ensureLayer(layerOf(HIDDEN));
     const el = graph.el(node.id);
     const glitching = runGlitch(T.crackGlitch);
+    const stopSound = startGlitch('hack_glitch');
     compute(T.crackShield + T.shieldCrack + T.shieldShatter + T.crackIp, { glitch: true });
 
     await wait(T.crackShield);
     play('error');
     await breakShield(el, { crackMs: T.shieldCrack, shatterMs: T.shieldShatter });
     await glitching;
+    stopSound();
 
     state.cracked = true;
     graph.setLabel(node.id, graphLabel(node));
@@ -859,13 +863,16 @@ function playTrap() {
     saveState({ honeypotTriggered: true });
     play('error');
     runGlitch(T.trapGlitch, { dim: 0.45 });
+    const stopSound = startGlitch('hack_glitch');
     redFlash();
     shake(box, 12, T.trapShake);
     run.log(mapTexts.trap.log);
     run.fail(1, mapTexts.trap.detected, T.trapGlitch);
     box.querySelector('.exploit-status .glitch').textContent = mapTexts.trap.intercepted;
     box.querySelector('.exploit-status .glitch').dataset.text = mapTexts.trap.intercepted;
-    await wait(T.trapGlitch + T.trapHold);
+    await wait(T.trapGlitch);
+    stopSound();
+    await wait(T.trapHold);
 
     setMap({ exploit: false, attack: 'off', build: null, trap: true });
     play('error');

@@ -292,7 +292,8 @@ export async function playAlts() {
   emit('girls:alts:done');
 }
 
-// Она пишет: на первое сообщение — tg:new:<girl|alt>:<id> (Сэнди реагирует именно на неё), дальше по одному
+// Она пишет: на первое сообщение — tg:new:<girl|alt>:<id> (Сэнди — разве что нейтральное «ещё одна пишет»;
+// про неё саму — только когда откроют её чат), дальше по одному
 async function arrive(girl, kind, who) {
   const chat = kind === 'alt' ? altChat(girl.id) : girlChat(girl.id);
   shown.set(chat, 0);
