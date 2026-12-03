@@ -13,6 +13,7 @@ import * as builder from './modules/builder.js';
 import * as decrypt from './modules/decrypt.js';
 import * as geranka from './modules/geranka.js';
 import * as girls from './modules/girls.js';
+import * as keygame from './modules/keygame.js';
 import * as map from './modules/map.js';
 import * as phone from './modules/phone.js';
 import * as remote from './modules/remote/desk.js';
@@ -33,8 +34,10 @@ const QUEUE_RETRY = 300; // Сэнди занята сюжетом — пров�
 // Порядок важен: окно раздела (desktop) открывается, когда состояние карты уже готово.
 // Новый раздел — добавить сюда перед desktop. Стол (remote) — тоже до desktop: развернувшись, он закрывает
 // вкладку, а вкладка из setup, открываясь, сворачивает стол. Атака девочек (girls) — до всех, кто рисует себя по ней.
+// Мини-игра ключа (keygame) — до дешифратора: он рисует её в своём окне.
 const MODULES = [
-  effects, sandy, screens, intro, cards, map, phone, girls, scout, builder, decrypt, tgtool, geranka, remote, desktop,
+  effects, sandy, screens, intro, cards, map, phone, girls, scout, builder, keygame, decrypt, tgtool, geranka, remote,
+  desktop,
 ];
 
 let current = null; // текущий шаг
@@ -270,7 +273,7 @@ function applyPatch(fill) {
 // Каким всё должно быть к началу шага. Модули получают это через applyState;
 // чего в состоянии нет, то не трогают (при прыжке перед этим был reset).
 const emptyState = () => ({
-  tabs: {}, map: {}, phone: {}, scout: {}, builder: {}, remote: {}, decrypt: {}, girls: {}, geranka: {},
+  tabs: {}, map: {}, phone: {}, scout: {}, builder: {}, remote: {}, decrypt: {}, girls: {}, geranka: {}, keygame: {},
 });
 
 function buildState(step) {

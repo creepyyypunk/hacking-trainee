@@ -393,7 +393,19 @@ for (const [where, found] of leaks) {
 // injected.json ссылается на существующий чат
 const injected = parsed.get('injected.json');
 for (const item of injected?.messages ?? []) {
-  if (!sources.some((chat) => chat.id === item.chat)) errors.push(`injected.json: нет чата «${item.chat}» (есть: ${sources.map((c) => c.id).join(', ')})`);
+  const target = sources.find((chat) => chat.id === item.chat);
+  if (!target) {
+    errors.push(`injected.json: нет чата «${item.chat}» (есть: ${sources.map((c) => c.id).join(', ')})`);
+    continue;
+  }
+  const count = target.out.messages.length;
+  if (item.after !== 'end' && !(Number.isInteger(item.after) && item.after >= 0 && item.after < count)) {
+    errors.push(`injected.json: after = ${JSON.stringify(item.after)} — в чате ${item.chat} индексы 0…${count - 1} (или "end")`);
+  } else {
+    const at = item.after === 'end' ? count - 1 : item.after;
+    const m = target.out.messages[at];
+    check.push(`injected.json: вставка в ${item.chat} после №${m.id} (индекс ${at}, ${Math.round((100 * (at + 1)) / count)}% от начала, ${m.date.replace('T', ' ').slice(0, 16)})`);
+  }
 }
 // Порядок в chats.js совпадает с CHATS
 const listed = fs.readFileSync(CHATS_JS, 'utf8').match(/CHAT_FILES\s*=\s*\[([^\]]*)\]/)?.[1]

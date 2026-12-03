@@ -1,6 +1,7 @@
 // Точка входа.
 
 import { initCards } from './cards.js';
+import { isDev } from './config.js';
 import { initDesktop } from './desktop.js';
 import { startStory } from './engine.js';
 import { initIntro } from './intro.js';
@@ -14,12 +15,6 @@ import { initScout } from './modules/scout.js';
 import { initTelegramTool } from './modules/telegram.js';
 import { initSandy } from './sandy.js';
 import { handleReset, migrateSave } from './store.js';
-
-// Панель разработчика: на проде без ?dev её код даже не загружается
-function isDev() {
-  return new URLSearchParams(location.search).has('dev')
-    || ['localhost', '127.0.0.1'].includes(location.hostname);
-}
 
 async function start() {
   migrateSave(); // до всего: карточки и шаг читаются из сохранения
@@ -35,7 +30,7 @@ async function start() {
   initCards();
   initSandy();
   initIntro();
-  if (isDev()) {
+  if (isDev()) { // на проде без ?dev код панели даже не загружается
     // Отладчик не загрузился — это не повод не запускать игру
     await import('./dev.js').then((dev) => dev.initDev()).catch(console.error);
   }

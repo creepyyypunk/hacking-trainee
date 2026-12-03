@@ -108,6 +108,33 @@
   84% { transform: translate(4px, -1px); clip-path: inset(-4px -8px 60% -8px); }
 }
 
+/* Паника (мини-игра ключа): круглые глаза дёргаются, со лба катится капля пота */
+.sandy-sweat { display: none; fill: var(--text); shape-rendering: crispEdges; }
+.sandy-root[data-emotion="panic"] .sandy-sweat {
+  display: block;
+  animation: sandy-sweat calc(1.3s * var(--time)) ease-in infinite;
+}
+@keyframes sandy-sweat {
+  0%   { opacity: 0; transform: translateY(-1px); }
+  25%  { opacity: 1; }
+  80%  { opacity: 1; transform: translateY(3px); }
+  100% { opacity: 0; transform: translateY(4px); }
+}
+.sandy-root[data-emotion="panic"] .sandy-eyes { animation: sandy-jitter calc(.6s * var(--time)) steps(1) infinite; }
+@keyframes sandy-jitter {
+  0%, 100% { transform: none; }
+  20% { transform: translateX(.7px); }
+  45% { transform: translate(-.7px, .3px); }
+  70% { transform: translateX(.5px) scaleY(.85); }
+}
+/* Вычисляет в панике: текст печатается над бегущим кодом */
+.sandy-body.is-code.is-talking { width: 280px; }
+.sandy-body.is-code.is-talking .sandy-text { display: block; margin-bottom: 4px; }
+/* Последние секунды: всё чаще, аватар трясёт */
+.sandy-root.is-panic-hard .sandy-eyes { animation-duration: calc(.25s * var(--time)); }
+.sandy-root.is-panic-hard .sandy-sweat { animation-duration: calc(.6s * var(--time)); }
+.sandy-root.is-panic-hard .sandy-float { animation: sandy-twitch calc(.9s * var(--time)) steps(1) infinite; }
+
 /* Телепорт: рвётся на полосы и гаснет / собирается обратно */
 .sandy-face.is-glitch-out { animation: sandy-glitch calc(.15s * var(--time)) steps(1) both; }
 .sandy-face.is-glitch-in  { animation: sandy-glitch calc(.2s * var(--time)) steps(1) reverse both; }

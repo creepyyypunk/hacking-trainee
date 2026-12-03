@@ -151,3 +151,8 @@ body[data-drag="decrypt"] .dc-drop, body[data-drag="dox"] .dx-drop { border-colo
 .dc-decode-cut { margin-top: 8px; color: var(--danger); font: 500 12px var(--mono); letter-spacing: .04em; text-transform: uppercase; }
 .dc-restore .run-bar { margin-top: 14px; }
 .dc-restore .dc-log { margin-top: 8px; }
+
+/* ---------- Глава 3, часть 4: анализ слоёв перед мини-игрой (сама игра — keygame.css) ---------- */
+.dc-layers-result { margin-top: 10px; color: var(--danger); font: 500 12px var(--mono); letter-spacing: .04em; text-transform: uppercase; }
+/* Настоящий ключ в поле header.dump */
+.dc-key .field-error.is-ok { color: var(--accent); }

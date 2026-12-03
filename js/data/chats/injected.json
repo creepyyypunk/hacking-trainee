@@ -1,15 +1,22 @@
 {
   "messages": [
     {
-      "chat": "pudel",
-      "after": "end",
-      "message": {
-        "id": "key",
-        "from": "me",
-        "key": true,
-        "note": "(для себя, не забыть) ключ от папки:",
-        "text": "⟦ 9F·A3·KQ·7Z·M4·R8·XE·LX ⟧"
-      }
+      "chat": "vika",
+      "after": 227,
+      "messages": [
+        {
+          "id": "key",
+          "from": "me",
+          "key": true,
+          "text": "⟦ 9F·A3·KQ·7Z·M4·R8·XE·LX ⟧",
+          "tail": "— от папки"
+        },
+        {
+          "id": "key-oops",
+          "from": "me",
+          "text": "ой, это не тебе. забудь"
+        }
+      ]
     }
   ]
 }

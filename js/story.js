@@ -19,7 +19,7 @@
 //   branch — ветка: в обычном порядке шагов её нет, попадают через shortcuts; next — id шага после неё
 // Реплика: строка, массив вариантов или { text, emotion, anchor, placement, spotlight }, text — строка или массив.
 //   Вариант — случайный, без повтора прошлого (pick в text.js)
-//   emotion — normal, happy, shock, sly, angry
+//   emotion — normal, happy, shock, sly, angry, panic (мини-игра ключа: капля пота, глаза дёргаются)
 //   anchor  — 'center' или селектор элемента; без anchor Сэнди остаётся на месте
 //   teleport — к anchor только телепортом, даже если он рядом
 
@@ -29,6 +29,7 @@ import {
 import { KEY_CHAT } from './data/chats.js';
 import { SPECIAL } from './data/geranka.js';
 import { BOT_NAME, GIRLS } from './data/girls.js';
+import { KEYGAME, KEYGAME_TIMING } from './remote-config.js';
 import { loadState } from './store.js';
 
 // Реплика экскурсии про вкладку: подсветить её и встать под ней
@@ -108,6 +109,10 @@ const AT_GK_LAUNCH = spot('.gk-fire', 'left');
 const AT_DECRYPT = spot('#tab-decrypt:not(.is-active), #decrypt-decode', 'bottom');
 // Телеграм сеснея: открыт — у списка чатов, нет — у значка на панели задач, стол свёрнут — у плашки
 const AT_TG_APP = viaPill('.tgm-list, #rd-app-telegram', 'left');
+// Глава 3, часть 4: мини-игра ключа. Сэнди — рядом со слоями, сетку не закрывает; не видно игры — у вкладки
+const AT_KG = spot('#tab-decrypt:not(.is-active), .kg-side', 'right');
+const AT_KG_HELP = spot('#tab-decrypt:not(.is-active), #keygame-help', 'right');
+const AT_KG_APPLY = spot('#tab-decrypt:not(.is-active), #keygame-apply', 'bottom');
 
 // ---------- Состояния для setup ----------
 // state: {
@@ -120,7 +125,8 @@ const AT_TG_APP = viaPill('.tgm-list, #rd-app-telegram', 'left');
 //   phone: { status, forward, sms, toast },         доксер-телефон (глава 3); смысл — modules/phone.js
 //   remote: { open, view, windows, folder, note, photo, scan, telegram, tg, history, chat },
 //                                                   стол сеснея и Телеграм на нём; смысл — modules/remote/core.js
-//   decrypt: { files, selected, analyzed, running, restoring, restored },  дешифратор; смысл — modules/decrypt.js
+//   decrypt: { files, selected, analyzed, running, restoring, restored, decode },  дешифратор; смысл — modules/decrypt.js
+//   keygame: { fails },                             мини-игра ключа (глава 3, часть 4); смысл — modules/keygame.js
 //   girls: { status, bot, alts, exported, dox, section, struck },  атака девочек и вкладка «Телеграм» (глава 3,
 //                                                   часть 2; struck — по кому прилетела геранька); смысл — modules/girls.js
 //   geranka: { unlocked, targets, cover, launch, hit },  вкладка «Геранька» (глава 3, часть 3); смысл — modules/geranka.js
@@ -1551,7 +1557,7 @@ const chapter3 = chapter('Глава 3 · телеграм', [
     id: 'tg-history',
     mode: 'free',
     remote: true,
-    objective: 'Пошарь по чатам. Может, что-то найдём — пудель там подозрительно много пишет',
+    objective: 'Пошарь по чатам. Вика у него главный советник — может, у неё что найдётся?',
     setup: onTelegram({ remote: RESTORED, phone: GOT_SMS, decrypt: CACHE_DONE }),
     ...AT_TG_CHATS,
     lines: [{
@@ -1583,6 +1589,7 @@ const chapter3 = chapter('Глава 3 · телеграм', [
         text: [
           'Стоп. „От папки“?! Это ключ! Зашифрованный, правда.',
           'Стоп-стоп. „От папки“?! Это же ключ! Зашифрованный, зараза.',
+          '„Это не тебе“, ага. Попался, сесней.',
         ],
       },
       {
@@ -1919,8 +1926,12 @@ const chapter3b = chapter('Глава 3 · часть 2 · снос и докс'
 
 // Докс пройден, Геранька открыта (Сэнди открыла). tab — открытая вкладка; geranka — пульт (поля — modules/geranka.js);
 // struck — по чьим вторым аккаунтам уже прилетело
-const onGeranka = ({ tab, geranka, struck = [] } = {}) => (state) => {
-  onAttack({ tab, remote: IN_DOWNLOADS, girls: { ...DOX_DONE, struck } })(state);
+// decode — что с расшифровкой ключа (часть 4; по умолчанию — прервана), keygame — мини-игра
+const onGeranka = ({
+  tab, geranka, struck = [], decode, keygame,
+} = {}) => (state) => {
+  onAttack({ tab, remote: IN_DOWNLOADS, girls: { ...DOX_DONE, struck }, decode })(state);
+  if (keygame) Object.assign(state.keygame, keygame);
   state.tabs.locked = [];
   Object.assign(state.geranka, {
     unlocked: false, targets: [], cover: false, launch: 'off', hit: [], ...geranka,
@@ -2044,24 +2055,98 @@ const chapter3c = chapter('Глава 3 · часть 3 · геранька', [
     ...AT_DECRYPT,
     waitFor: 'decrypt:decode:key',
   },
-  // 8. Часть 4 — мини-игра. TODO(часть 4): пока заглушка, Сэнди тянет время
+], STAY);
+
+// Глава 3, часть 4: мини-игра ключа. Всю игру Сэнди «держит защиту» — вычисляет в панике и говорит поверх кода
+const holdDefense = ({ compute }) => compute(KEYGAME_TIMING.panic, { panic: true });
+const inKeygame = (decode, fails = 0) => onGeranka({ tab: 'decrypt', ...AFTER_STRIKE, decode, keygame: { fails } });
+
+const chapter3d = chapter('Глава 3 · часть 4 · ключ', [
+  // 1. «Расшифровать»: короткий анализ — шифр многослойный, нужен ручной обход
+  {
+    id: 'key-scan',
+    mode: 'free',
+    objective: ['Секунду, гляну, что там за шифр.', 'Анализирую, малышка. Ща.'],
+    setup: inKeygame('scan'),
+    ...AT_DECODE,
+    onEnter: play('decrypt:play:layers'),
+    waitFor: 'decrypt:layers:done',
+  },
+  // 2. Мини-игра: собрать три слоя шифра в буфере
   {
     id: 'key-game',
     mode: 'free',
-    objective: 'Шифр хитрый. Дай подумать, малышка.', // TODO(часть 4)
-    setup: onGeranka({ tab: 'decrypt', ...AFTER_STRIKE }),
-    ...AT_DECODE,
+    objective: [
+      'Собирай слои в буфере подряд! Первый ход — верхняя строка.',
+      'Строка, столбец, строка... Ходи по подсветке и собирай слои!',
+      'Наведи на ячейку — справа видно, какой слой она двинет.',
+    ],
+    setup: inKeygame('game'),
+    ...AT_KG,
+    onEnter: holdDefense,
+    lines: [
+      {
+        emotion: 'panic',
+        ...AT_KG,
+        text: [
+          'Тут три слоя... держи, я на втором держу защиту!',
+          'Три слоя, малышка! Я держу защиту — ты ломай!',
+        ],
+      },
+      {
+        emotion: 'panic',
+        text: [
+          'Первый ход — верхняя строка. Дальше столбец, строка, столбец... Слои собирай подряд!',
+          'Ходи по подсветке: строка, потом столбец, потом опять строка. Слой — подряд в буфере!',
+        ],
+      },
+    ],
+    waitFor: 'keygame:solved',
+  },
+  // Для отладчика: два провала позади — есть «Сэнди, помоги»
+  {
+    id: 'key-game-help',
+    jumpOnly: true,
+    mode: 'free',
+    objective: ['Жми „Сэнди, помоги“ — подскажу, куда тыкать.', 'Застряла? „Сэнди, помоги“ — и я покажу.'],
+    setup: inKeygame('game', KEYGAME.helpAfter),
+    ...AT_KG_HELP,
+    onEnter: holdDefense,
     lines: [{
-      emotion: 'sly',
-      ...AT_DECODE,
-      text: ['Так-так... С наскоку не выйдет. Дай мне минутку.', 'Ща-ща. Шифр хитрый, дай подумать.'],
+      emotion: 'panic',
+      ...AT_KG_HELP,
+      text: ['Жми „Сэнди, помоги“ — подскажу, куда тыкать!', 'Не вывозим — жми „Сэнди, помоги“, вместе вытянем!'],
     }],
-    waitFor: 'ch3:key-game', // TODO(часть 4): мини-игра
+    waitFor: 'keygame:solved',
+  },
+  // 3. Ключ получен → глава 4 (ch3:done)
+  {
+    id: 'key-done',
+    mode: 'free',
+    objective: [
+      'Жми „Применить к папке“, малышка. Ключ у нас!',
+      '„Применить к папке“ — и вскрываем.',
+    ],
+    setup: inKeygame('solved'),
+    ...AT_KG_APPLY,
+    lines: [
+      {
+        emotion: 'happy',
+        ...AT_KG_APPLY,
+        text: [
+          'ФУХ. Мы сделали это. Открывай папку!',
+          'ФУХ... Мы сделали это, малышка! Открывай папку!',
+        ],
+      },
+      { action: play('ch3:done') },
+    ],
+    waitFor: 'ch4:start', // TODO(глава 4): финал начинается тут
   },
 ], STAY);
 
 export const story = [
   ...intro, ...tour, ...chapter1A, ...chapter1B, ...chapter1C, ...chapter2, ...chapter3, ...chapter3b, ...chapter3c,
+  ...chapter3d,
 ];
 
 // Шаги, на которых нужна разведка / Химера
@@ -2849,6 +2934,15 @@ export const comments = {
     ],
   },
   'remote:note:gift': [],
+  // «Кого бояться»: аджика — и трижды Бульбик
+  'remote:note:fear': {
+    emotion: 'sly',
+    text: [
+      'Подожди... да тут почти всё — это ты. Сесней тебя боится, малышка)',
+      'Аджика и... три раза ты. Уважаю.',
+      'Правильно боится. Я бы тоже боялась.',
+    ],
+  },
   'remote:note:*': {
     emotion: 'normal',
     text: ['Скукота. Дальше.', 'Ничего интересного. Листай.', 'Мило. Но ключа тут нет.'],
@@ -3047,7 +3141,7 @@ export const comments = {
     ],
   },
   // «Расшифровать» ключ: пока идёт атака девочек — не до этого; после докса — сначала геранька; после неё —
-  // шаг key-again ждёт как раз это, дальше мини-игра (часть 4, пока заглушка)
+  // шаг key-again ждёт как раз это, дальше мини-игра (часть 4)
   'decrypt:decode:key': [
     {
       step: ATTACK,
@@ -3066,17 +3160,6 @@ export const comments = {
         'Погоди, малышка. Ключ никуда не денется — сначала геранька.',
         'Ключ потом. Сперва гераньку им на голову.',
         'Не-не, сначала геранька. Ключ подождёт.',
-      ],
-    },
-    // TODO(часть 4): мини-игра. Пока Сэнди тянет время
-    {
-      step: 'key-game',
-      emotion: 'sly',
-      ...AT_DECODE,
-      text: [
-        'Ща-ща. Шифр хитрый, дай подумать.',
-        'Не торопись. Тут с наскоку не выйдет.',
-        'Не жми, малышка, я и так думаю.',
       ],
     },
   ],
@@ -3193,13 +3276,108 @@ export const comments = {
   },
   // Вернулась в Гераньку, когда всё уже поражено
   'tab:open:geranka': {
-    step: ['key-again', 'key-game'],
+    step: ['key-again', 'key-scan', 'key-game', 'key-game-help', 'key-done'],
     emotion: 'happy',
     text: [
       'Тут уже чисто, малышка. Нам к ключу.',
       'Любуешься? Красиво, да. Но ключ сам себя не вскроет.',
       'Все поражены. Дешифратор ждёт.',
     ],
+  },
+
+  // ---------- Глава 3, часть 4: мини-игра ключа ----------
+  // Всю игру Сэнди в панике (эмоция panic сама). «По ходу» (start, hurry, close, miss) — не чаще раза в ~5 с,
+  // это решает keygame.js; слой, провал, подсказка и последние секунды — всегда
+  'keygame:start': {
+    text: [
+      'Пошёл таймер! Быстрее, малышка, оно сопротивляется!',
+      'Поехали! Минута, малышка, — я держу!',
+      'Таймер пошёл! Я держу защиту, ты собирай!',
+      'Погнали! Не тормози, малышка!',
+    ],
+  },
+  'keygame:hurry': {
+    text: [
+      'Быстрее, малышка, оно сопротивляется!',
+      'Давай-давай, я долго не продержу!',
+      'Оно отбивается! Шевелись, малышка!',
+      'Держу из последних сил, давай!',
+      'Сесней, ну ты и параноик... Малышка, жми!',
+    ],
+  },
+  'keygame:close': {
+    text: ['Ещё чуть-чуть!', 'Почти! Один ход!', 'Ну же, малышка, последний кусочек!'],
+  },
+  'keygame:panic': {
+    text: [
+      'А-А-А, десять секунд!',
+      'Малышка, время! ВРЕМЯ!',
+      'Всё трещит! Жми, жми, жми!',
+      'Щас рванёт! Быстрее!',
+    ],
+  },
+  'keygame:miss': {
+    text: [
+      'Не-не, только по подсветке!',
+      'Туда нельзя — ходи по светлой полосе.',
+      'Мимо! Строка, столбец — по очереди, малышка.',
+      'Эту нельзя, смотри на подсветку!',
+    ],
+  },
+  'keygame:layer': {
+    text: [
+      'Есть слой! Осталось {left}!',
+      'Есть слой! Умничка, малышка!',
+      'Есть слой! Ещё {left} — и он наш!',
+      'Есть! Минус слой, так держать!',
+    ],
+  },
+  'keygame:fail': {
+    text: [
+      'Чёрт! Ничего, ещё раз — я держу.',
+      'Сорвалось! Не страшно, новая сетка — я держу.',
+      'Блин! Ладно, заново, малышка. Я тут.',
+      'Чёрт, сбой! Выдохни. Ещё раз — держу.',
+    ],
+  },
+  // Второй провал: появилась «Сэнди, помоги»
+  'keygame:help:ready': {
+    text: [
+      'Чёрт! Ладно, жми „Сэнди, помоги“ — подскажу, куда тыкать.',
+      'Опять сорвалось... Ничего! Жми „Сэнди, помоги“, вместе вытянем.',
+    ],
+  },
+  'keygame:help': {
+    text: ['Вот сюда, малышка!', 'Эту! Розовую!', 'Тыкай в подсвеченную!', 'Сюда-сюда!'],
+  },
+  // Отсюда уже не собрать: ход раунда откатился
+  'keygame:help:reset': {
+    text: [
+      'Отсюда не вытянуть — я всё откатила. Начинай с розовой!',
+      'Так не соберём. Откатила ход — жми розовую.',
+      'Тупик. Сбросила — начинаем с розовой, малышка.',
+    ],
+  },
+  'keygame:copy': {
+    emotion: 'happy',
+    text: ['Скопировала. Не потеряй!', 'Ключик в буфере. Береги его, малышка.', 'Есть, скопировано.'],
+  },
+  'keygame:apply:field': {
+    emotion: 'happy',
+    ...AT_KEY, // ключ уже в поле header.dump: встаёт под ним, кнопку не закрывает
+    text: [
+      'Вписала ключ в header.dump. Жми „Расшифровать“!',
+      'Ключ на месте, малышка. „Расшифровать“ — и папка наша!',
+    ],
+  },
+  'keygame:apply:saved': {
+    emotion: 'happy',
+    text: ['Ключ запомнила. Папку вскроем — он у нас.', 'Сохранила ключик. Никуда не денется.'],
+  },
+  // Настоящий ключ в поле header.dump. TODO(глава 4): дальше папка открывается
+  'decrypt:key:final': {
+    emotion: 'happy',
+    text: ['Подходит! Ну всё, сесней, держись.', 'Есть контакт! Ключ подходит, малышка.'],
   },
 
   'tgtool:locked:snos': {
@@ -3887,6 +4065,7 @@ export const decryptTexts = {
   restored: 'восстановлен',
   decode: 'Расшифровать',
   decoding: 'расшифровка…',
+  layers: 'анализ шифра…', // глава 3, часть 4: короткий анализ перед мини-игрой
   cut: 'процесс прерван',
   output: 'Вывод',
   idle: 'загрузи файл, чтобы начать',
@@ -3897,5 +4076,28 @@ export const decryptTexts = {
     send: 'Расшифровать',
     wrong: 'неверный ключ',
     empty: 'впиши ключ',
+    fits: 'ключ подходит', // ключ из мини-игры (FINAL_KEY); TODO(глава 4): дальше папка открывается
   },
+};
+
+// Глава 3, часть 4: мини-игра расшифровки ключа (modules/keygame.js). Реплики Сэнди — в comments (keygame:*)
+export const keygameTexts = {
+  title: 'ручной обход',
+  sub: 'собери все слои шифра в буфере',
+  timerIdle: 'старт по первому клику',
+  layers: 'слои шифра',
+  layer: (n) => `слой ${n}`,
+  breaks: 'сброс',          // под курсором ячейка, которая собьёт начатый слой
+  buffer: 'буфер',
+  rule: 'первый ход — верхняя строка · дальше по очереди: столбец → строка → столбец… · слой засчитан, если идёт в буфере подряд',
+  help: 'Сэнди, помоги',
+  devSolve: 'решить мгновенно',
+  fail: 'Сбой обхода',
+  reasons: { time: 'время вышло', buffer: 'буфер заполнен', stuck: 'ходить некуда' },
+  keyLabel: 'key.enc · ключ',
+  got: 'ключ получен',
+  copy: 'Скопировать',
+  copied: 'Скопировано',
+  apply: 'Применить к папке',
+  applied: 'ключ сохранён · вписан в поле ключа header.dump',
 };

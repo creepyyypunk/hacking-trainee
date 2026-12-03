@@ -39,7 +39,7 @@ let task = 0;              // номер текущей реплики: стар
 let said = null;           // { raw, id } — последняя показанная реплика и номер её показа
 let moveId = 0;            // номер переезда: новый отменяет прошлый
 let moving = null;         // текущая анимация переезда
-let computing = null;      // { end } — идёт «вычисление»
+let computing = null;      // { end, panic } — идёт «вычисление»; panic — паника: говорить можно (см. compute)
 let onAdvance = null;      // что сделает клик/Enter/пробел в script-режиме
 let skipTyping = null;     // допечатать текущую реплику сразу (пока она печатается)
 let holding = null;        // оборвать выдержку показанной реплики сейчас
@@ -75,7 +75,7 @@ export function initSandy() {
 
   face.addEventListener('click', () => {
     if (scriptActive) advance();
-    else if (!computing) emit('sandy:click'); // что сделать, решает движок (nudge — дальше по сюжету)
+    else if (!isMute()) emit('sandy:click'); // что сделать, решает движок (nudge — дальше по сюжету)
   });
   $('script-layer').addEventListener('click', advance);
   window.addEventListener('keydown', (event) => {
@@ -268,7 +268,7 @@ function finishStory(item) {
 }
 
 async function runStory(item) {
-  if (story !== item || scriptActive || computing || reaction) return; // покажется, когда освободится
+  if (story !== item || scriptActive || isMute() || reaction) return; // покажется, когда освободится
   const id = nextTask();
   said = { raw: item.raw, id };
   // Её перебили, а Сэнди увели — договаривает на месте шага
@@ -289,7 +289,7 @@ async function runStory(item) {
 // next у реакции — её продолжение: вторая реплика (со своей эмоцией) сразу за первой, тем же каналом.
 // Возвращает промис: реакция договорена или её заменили.
 export function comment(raw, { data } = {}) {
-  if (scriptActive || computing) return Promise.resolve();
+  if (scriptActive || isMute()) return Promise.resolve();
   reaction = { raw, data, line: toLine(raw, data) };
   return runReaction(reaction);
 }
@@ -321,6 +321,7 @@ async function present(line, id, target, started) {
   }
   resetBody();
   setEmotion(line.emotion);
+  body.classList.toggle('is-talking', Boolean(computing?.panic)); // в панике текст — над бегущим кодом
   prepareText(line.text);
   started?.();
   await typeLine(id);
@@ -341,6 +342,11 @@ function hold(ms) {
 }
 
 async function fadeAway(id) {
+  // В панике гаснет только текст — код под ним бежит дальше
+  if (computing?.panic) {
+    if (id === task) body.classList.remove('is-talking');
+    return;
+  }
   await fadeOut(body, 500); // новая реплика отменяет угасание
   if (id !== task) return;
   clearText();
@@ -359,7 +365,7 @@ function nextTask() {
 // Клик по аватару (не в script): а) печатается — допечатать; б) в сюжете есть что-то дальше — к нему сразу.
 // false — ничего не сделала: пусть движок покажет objective
 export function nudge() {
-  if (scriptActive || computing) return true; // тут клик ничего не делает
+  if (scriptActive || isMute()) return true; // тут клик ничего не делает
   if (skipTyping) {
     skipTyping();
     return true;
@@ -391,8 +397,10 @@ export const isBusy = () => scriptActive || Boolean(computing) || Boolean(story)
 // ---------- «Вычисляет» ----------
 
 // Вместо текста — бегущий код, в визоре — сканер; с glitch — ещё мусор и подёргивания.
+// panic — паника (глава 3, мини-игра ключа): эмоция panic вместо сканера (капля пота, глаза дёргаются), и молчать
+// она не обязана — реплики и реакции печатаются над бегущим кодом. Сильнее — setPanic(true).
 // Через ms (или раньше, если начался новый шаг) — обратно к обычному режиму.
-export function compute(ms, { glitch = false } = {}) {
+export function compute(ms, { glitch = false, panic = false } = {}) {
   if (scriptActive) return Promise.resolve();
   endCompute();
   reaction = null; // реакция обрывается насовсем, сюжетная реплика — ждёт конца вычисления
@@ -400,9 +408,10 @@ export function compute(ms, { glitch = false } = {}) {
 
   const rows = Array.from({ length: CODE_ROWS }, () => codeRow(glitch));
   const draw = () => $('sandy-code').replaceChildren(...rows);
-  setEmotion('computing');
+  setEmotion(panic ? 'panic' : 'computing');
   root.classList.add('is-computing');
   root.classList.toggle('is-glitchy', glitch);
+  root.classList.toggle('is-panic', panic);
   body.classList.add('is-code');
   $('sandy-code').hidden = false;
   body.hidden = false;
@@ -417,6 +426,7 @@ export function compute(ms, { glitch = false } = {}) {
     });
     const stopTimer = after(ms, endCompute);
     computing = {
+      panic,
       end() {
         stopFeed();
         stopTimer();
@@ -430,12 +440,20 @@ export function endCompute() {
   if (!computing) return;
   computing.end();
   computing = null;
-  root.classList.remove('is-computing', 'is-glitchy');
-  body.classList.remove('is-code');
+  root.classList.remove('is-computing', 'is-glitchy', 'is-panic', 'is-panic-hard');
+  body.classList.remove('is-code', 'is-talking');
   $('sandy-code').hidden = true;
   hideBody();
   setEmotion('normal');
   if (story) runStory(story); // сюжетная реплика ждала — теперь можно
+}
+
+// Вычисляет и молчит: реплики ждут (в панике — не ждут)
+const isMute = () => Boolean(computing) && !computing.panic;
+
+// Паника сильнее (последние секунды таймера): глаза дёргаются чаще, пот градом, аватар трясёт
+export function setPanic(hard) {
+  root.classList.toggle('is-panic-hard', Boolean(hard && computing?.panic));
 }
 
 // С glitch часть символов — мусор, часть строк — «битые»
@@ -746,6 +764,7 @@ const EYES = {
     ['.....', '#####', '.####', '.###.', '.....'],
   ],
   angry: [['#....', '###..', '#####', '.###.', '.....']],
+  panic: [['.###.', '#...#', '#.#.#', '#...#', '.###.']], // круглые глаза; дёргаются и потеют — sandy.css
 };
 
 // Вместо глаз — бегущий сканер
@@ -756,6 +775,7 @@ const SCANNER = `
 export const EMOTIONS = [...Object.keys(EYES), 'computing'];
 
 export function setEmotion(name = 'normal') {
+  if (computing?.panic) name = 'panic'; // в панике — паника, что бы ни было в реплике
   if (name === 'angry') shake($('sandy-face'), 4, 420);
   if (name === 'computing') {
     $('sandy').dataset.emotion = name;

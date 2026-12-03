@@ -7,17 +7,23 @@
 // key.enc из переписки виден сразу. «Расшифровать» — событие decrypt:decode:key; первый раз сценарий запускает сцену
 // decrypt:play:decode (полоса, лог, Сэнди вычисляет). Её прерывает первое сообщение девочки (глава 3, часть 2):
 // сценарий ставит decode: 'cut' — полоса замирает, «процесс прерван». Кнопка снова жмётся, ответ — за сценарием.
+// Глава 3, часть 4: после гераньки «Расшифровать» запускает сцену decrypt:play:layers (короткий анализ слоёв,
+// decode: 'scan'), потом на месте вывода key.enc открывается мини-игра (decode: 'game', modules/keygame.js);
+// собрали все слои — decode: 'solved', ключ на экране. «Применить к папке» вписывает его в поле ключа header.dump.
 
 import { emit, on } from '../bus.js';
 import { animate, wait } from '../clock.js';
 import { DECRYPT_FILES } from '../data/files.js';
 import { FAKE_KEYS } from '../data/notes.js';
+import { FINAL_KEY } from '../data/secrets.js';
 import { freezeTabs, openTab, registerTab } from '../desktop.js';
 import { decryptText, shake } from '../effects.js';
 import { GIRLS_TIMING, DECRYPT_TIMING as T } from '../remote-config.js';
 import { compute } from '../sandy.js';
 import { play } from '../sound.js';
+import { saveState } from '../store.js';
 import { decryptTexts as TEXT } from '../story.js';
+import * as keygame from './keygame.js';
 import { state as remote } from './remote/core.js';
 
 const defaults = () => ({
@@ -27,8 +33,11 @@ const defaults = () => ({
   running: false, // идёт анализ
   restoring: false, // идёт восстановление (кэш Телеграма)
   restored: [],     // уже восстановленные
-  decode: 'off',    // расшифровка ключа: off | running (идёт) | cut (прервана — глава 3, часть 2)
+  // Расшифровка ключа: off | running (идёт) | cut (прервана — глава 3, часть 2) |
+  // scan (анализ слоёв) | game (мини-игра) | solved (ключ получен — глава 3, часть 4)
+  decode: 'off',
 });
+const GAME = ['game', 'solved']; // вместо вывода key.enc — мини-игра или её итог
 
 // Расшифровка ключа: строки лога и полоса. Прервана из setup (прыжок) — замерла там, где её застало бы
 // первое сообщение девочки
@@ -52,21 +61,32 @@ let keyHint = '';
 let decodeLines = 0;  // сколько строк расшифровки ключа уже прошло
 let decodeFill = 0;   // где полоса расшифровки (0..1)
 let decodeAnim = null; // её анимация до следующей строки
+let layerLines = 0;   // сколько строк анализа слоёв уже прошло (глава 3, часть 4)
+let layerResult = false; // …и показан ли итог «требуется ручной обход»
+let keyOk = false;    // в поле ключа — настоящий ключ
 
 export function initDecrypt() {
   registerTab('decrypt', mountDecrypt);
   on('decrypt:play:analyze', playAnalyze);
   on('decrypt:play:restore', playRestore);
   on('decrypt:play:decode', playDecode);
+  on('decrypt:play:layers', playLayers);
+  on('keygame:solved', () => {
+    state.decode = 'solved';
+    view?.render();
+  });
 }
 
 // ---------- Состояние ----------
 
-const DECODES = { running: ' · расшифровка', cut: ' · расшифровка прервана' };
+const DECODES = {
+  running: ' · расшифровка', cut: ' · расшифровка прервана', scan: ' · анализ слоёв', solved: ' · ключ получен',
+};
 export const getStatus = () => {
   const mark = (id) => (state.restored.includes(id) ? ' ✓✓' : state.analyzed.includes(id) ? ' ✓' : '');
   const files = state.files.map((id) => `${id}${mark(id)}`).join(', ') || '—';
-  return `${files}${state.running ? ' · анализ' : ''}${state.restoring ? ' · восстановление' : ''}${DECODES[state.decode] ?? ''}`;
+  const decode = state.decode === 'game' ? ` · обход: ${keygame.getStatus()}` : DECODES[state.decode] ?? '';
+  return `${files}${state.running ? ' · анализ' : ''}${state.restoring ? ' · восстановление' : ''}${decode}`;
 };
 
 export const hasFile = (id) => state.files.includes(id);
@@ -79,6 +99,9 @@ export function reset() {
   decodeLines = 0;
   decodeFill = 0;
   decodeAnim = null;
+  layerLines = 0;
+  layerResult = false;
+  keyOk = false;
 }
 
 // decrypt — правка состояния: чего в ней нет, остаётся как было
@@ -126,6 +149,7 @@ function mountDecrypt({ body }) {
   body.prepend(root);
 
   function render() {
+    keygame.unmount(); // её разметку сейчас сотрём; нужна — смонтируется заново
     root.innerHTML = `
       <section class="dc-side">
         <div class="dc-drop">
@@ -149,7 +173,7 @@ function mountDecrypt({ body }) {
       </section>`;
 
     fillFiles(root.querySelector('.dc-files'));
-    const busy = state.running || state.restoring;
+    const busy = state.running || state.restoring || state.decode === 'scan';
     const analyze = root.querySelector('.dc-analyze');
     analyze.disabled = !state.selected || busy || Boolean(DECRYPT_FILES[state.selected]?.instant);
     analyze.addEventListener('click', onAnalyze);
@@ -159,14 +183,20 @@ function mountDecrypt({ body }) {
 
     const file = DECRYPT_FILES[state.selected];
     root.querySelector('.dc-out-file').textContent = file?.name ?? '';
-    if (!file) addText(root.querySelector('.dc-log'), 'li', 'dc-empty', TEXT.idle);
+    if (state.selected === 'key' && GAME.includes(state.decode)) {
+      root.querySelector('.dc-out').classList.add('is-game');
+      keygame.mount(root.querySelector('.dc-result'), { solved: state.decode === 'solved', onApply: applyFinalKey });
+    } else if (!file) addText(root.querySelector('.dc-log'), 'li', 'dc-empty', TEXT.idle);
     else if (state.analyzed.includes(state.selected)) showResult(file, false);
     else if (!state.running) addText(root.querySelector('.dc-log'), 'li', 'dc-empty', TEXT.ready);
   }
 
   view = { root, render };
   render();
-  return () => { view = null; };
+  return () => {
+    view = null;
+    keygame.unmount();
+  };
 }
 
 function fillFiles(list) {
@@ -333,8 +363,9 @@ async function playRestore() {
 // Кнопка — событие decrypt:decode:<файл>, дальше решает сценарий. Под ней — ход расшифровки: идёт (кнопка занята)
 // или прервана (полоса замерла, «процесс прерван», кнопка снова жмётся)
 function addDecode(box, file) {
-  const running = state.decode === 'running';
-  const button = addText(box, 'button', 'btn dc-decode', running ? TEXT.decoding : TEXT.decode);
+  const scan = state.decode === 'scan';
+  const running = state.decode === 'running' || scan;
+  const button = addText(box, 'button', 'btn dc-decode', scan ? TEXT.layers : running ? TEXT.decoding : TEXT.decode);
   button.type = 'button';
   button.id = 'decrypt-decode';
   button.disabled = running;
@@ -344,6 +375,10 @@ function addDecode(box, file) {
     emit(`decrypt:decode:${state.selected}`);
   });
   if (state.decode === 'off') return;
+  if (scan) {
+    addLayers(box, file);
+    return;
+  }
 
   const section = addText(box, 'section', `dc-decode-run ${state.decode === 'cut' ? 'is-cut' : ''}`, '');
   section.insertAdjacentHTML('beforeend', '<div class="run-bar"><div class="run-fill"></div></div>');
@@ -395,6 +430,71 @@ function cutDecode() {
   if (section) shake(section, 4, T.keyShake);
 }
 
+// ---------- Глава 3, часть 4: анализ слоёв → мини-игра ----------
+
+// Ход анализа: полоса, строки лога, в конце — «требуется ручной обход»
+function addLayers(box, file) {
+  const { log, result } = file.decode.layers;
+  const section = addText(box, 'section', 'dc-decode-run is-layers', '');
+  section.insertAdjacentHTML('beforeend', '<div class="run-bar"><div class="run-fill"></div></div>');
+  const list = addText(section, 'ol', 'dc-log', '');
+  log.slice(0, layerLines).forEach((line) => addText(list, 'li', '', `› ${line}`));
+  section.querySelector('.run-fill').style.transform = `scaleX(${layerLines / log.length})`;
+  if (layerResult) addText(section, 'p', 'dc-layers-result', result);
+}
+
+const layersView = () => view?.root.querySelector('.dc-decode-run.is-layers');
+
+// Сцена: ~2 с анализа (Сэнди вычисляет), итог — и на месте вывода открывается мини-игра.
+// Игрок только что нажал «Расшифровать» в этом окне: само ничего не открываем
+async function playLayers() {
+  const { log, result } = DECRYPT_FILES.key.decode.layers;
+  state.decode = 'scan';
+  layerLines = 0;
+  layerResult = false;
+  view?.render();
+  freezeTabs(true);
+  compute(T.layersLine * log.length + T.layersResult);
+  play('dot');
+  for (const line of log) {
+    layerLines += 1;
+    const section = layersView();
+    if (section) {
+      decryptText(addText(section.querySelector('.dc-log'), 'li', '', ''), `› ${line}`, T.lineDecrypt);
+      const fill = section.querySelector('.run-fill');
+      fill.style.transform = `scaleX(${layerLines / log.length})`;
+      animate(fill, {
+        transform: [`scaleX(${(layerLines - 1) / log.length})`, `scaleX(${layerLines / log.length})`],
+      }, { duration: T.layersLine, easing: 'linear' });
+    }
+    play('key');
+    await wait(T.layersLine);
+  }
+  layerResult = true;
+  const section = layersView();
+  if (section) decryptText(addText(section, 'p', 'dc-layers-result', ''), result, T.layersResult);
+  play('error');
+  await wait(T.layersResult + T.layersHold);
+
+  state.decode = 'game';
+  freezeTabs(false);
+  view?.render();
+  emit('decrypt:layers:done');
+}
+
+// «Применить к папке»: ключ — в прогресс (глава 4 возьмёт его оттуда) и в поле ключа header.dump, если оно есть.
+// true — вписали в поле
+function applyFinalKey() {
+  saveState({ finalKey: FINAL_KEY });
+  if (!state.analyzed.includes('header')) return false;
+  keyValue = FINAL_KEY;
+  keyHint = '';
+  keyOk = false;
+  state.selected = 'header';
+  view?.render();
+  return true;
+}
+
 function addKeyForm(box) {
   const form = document.createElement('form');
   form.className = 'dc-key';
@@ -412,11 +512,14 @@ function addKeyForm(box) {
   const error = form.querySelector('.field-error');
   input.value = keyValue;
   error.textContent = keyHint;
-  input.setAttribute('aria-invalid', String(Boolean(keyHint)));
+  error.classList.toggle('is-ok', keyOk);
+  input.setAttribute('aria-invalid', String(Boolean(keyHint) && !keyOk));
   input.addEventListener('input', () => {
     keyValue = input.value;
     keyHint = '';
+    keyOk = false;
     error.textContent = '';
+    error.classList.remove('is-ok');
     input.setAttribute('aria-invalid', 'false');
   });
   form.addEventListener('submit', (event) => {
@@ -426,9 +529,20 @@ function addKeyForm(box) {
   box.append(form);
 }
 
-// Пока любой ключ неверный: настоящий найдётся позже по сюжету
+// Настоящий ключ — из мини-игры (FINAL_KEY): «подходит» и событие decrypt:key:final, что дальше — глава 4.
+// Любой другой — неверный
 function tryKey(form, input, error) {
   const key = input.value.trim().toUpperCase().replace(/\s/g, '');
+  if (key === FINAL_KEY) {
+    keyHint = TEXT.key.fits;
+    keyOk = true;
+    error.textContent = keyHint;
+    error.classList.add('is-ok');
+    input.setAttribute('aria-invalid', 'false');
+    play('confirm');
+    emit('decrypt:key:final'); // TODO(глава 4): папка открывается
+    return;
+  }
   keyHint = key ? TEXT.key.wrong : TEXT.key.empty;
   error.textContent = keyHint;
   input.setAttribute('aria-invalid', 'true');

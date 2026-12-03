@@ -1,0 +1,209 @@
+/* Мини-игра расшифровки ключа (js/modules/keygame.js) — в окне дешифратора, на месте вывода key.enc.
+   Мятный — интерфейс игры, розовый — только то, что подсвечивает Сэнди («Сэнди, помоги») */
+
+/* Вывод дешифратора уступает место игре */
+.dc-out.is-game > .run-bar,
+.dc-out.is-game > .dc-log { display: none; }
+.dc-out.is-game .dc-result { display: flex; flex: 1; }
+
+.kg {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+  font-family: var(--mono);
+}
+
+/* ---------- Шапка и таймер ---------- */
+.kg-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.kg-title { color: var(--text); font: 500 12px var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+.kg-sub { margin-top: 4px; color: var(--muted); font: 400 12px var(--mono); }
+.kg-timer { display: grid; justify-items: end; gap: 3px; }
+.kg-time { color: var(--text); font: 500 26px/1 var(--mono); font-variant-numeric: tabular-nums; }
+.kg-time-note { min-height: 14px; color: var(--dim); font: 400 11px var(--mono); }
+.kg-timer.is-idle .kg-time { color: var(--dim); }
+.kg-timer.is-low .kg-time { color: var(--warn); animation: kg-blink calc(.5s * var(--time)) steps(1) infinite; }
+@keyframes kg-blink { 50% { opacity: .45; } }
+
+/* ---------- Сетка ---------- */
+.kg-main { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px; }
+.kg-board {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--size), 54px);
+  grid-template-rows: repeat(var(--size), 46px);
+  gap: 6px;
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  transition: border-color calc(.3s * var(--time)), background-color calc(.3s * var(--time));
+}
+/* Последние секунды: обводка тревожная, сетку мелко трясёт */
+.kg.is-panic .kg-board { border-color: rgb(242 160 123 / .45); animation: kg-tremble calc(.24s * var(--time)) steps(2) infinite; }
+@keyframes kg-tremble { 50% { transform: translate(.6px, -.4px); } }
+
+/* Полоса под доступной строкой или столбцом */
+.kg-band {
+  margin: -3px;
+  background: rgb(124 224 195 / .06);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgb(124 224 195 / .3);
+  pointer-events: none;
+}
+.kg-band.is-row { grid-row: var(--row); grid-column: 1 / -1; }
+.kg-band.is-col { grid-row: 1 / -1; grid-column: var(--col); }
+
+.kg-cell {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: var(--window);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--dim);
+  font: 500 15px var(--mono);
+  cursor: default;
+  transition: border-color calc(.12s * var(--time)), color calc(.12s * var(--time)), background-color calc(.12s * var(--time));
+}
+.kg-cell.is-open { border-color: var(--line); color: var(--text); cursor: pointer; }
+.kg-cell.is-open:hover,
+.kg-cell.is-open:focus-visible { background: rgb(124 224 195 / .1); border-color: var(--accent); color: var(--accent); outline: none; }
+/* Выбранная гаснет */
+.kg-cell.is-used { background: transparent; border-style: dashed; color: var(--border); }
+/* Подсказка Сэнди — розовая */
+.kg-cell.is-hint { border-color: var(--pink); color: var(--pink); animation: kg-hint calc(1s * var(--time)) ease-in-out infinite; }
+@keyframes kg-hint {
+  0%, 100% { box-shadow: 0 0 0 2px rgb(255 122 182 / .25); }
+  50%      { box-shadow: 0 0 0 6px rgb(255 122 182 / .06); }
+}
+
+/* «Сбой обхода» поверх сетки */
+.kg-fail {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  background: rgb(20 21 23 / .84);
+  border-radius: 14px;
+  animation: kg-fade-in calc(.2s * var(--time)) ease-out;
+}
+.kg-fail-title { color: var(--warn); font: 500 16px var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+.kg-fail-reason { color: var(--muted); font: 400 12px var(--mono); }
+@keyframes kg-fade-in { from { opacity: 0; } }
+
+/* ---------- Слои шифра ---------- */
+.kg-side { display: flex; flex-direction: column; gap: 10px; width: 252px; } /* = ширина строки слоя */
+.kg-label { color: var(--muted); font: 400 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+.kg-layers { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.kg-layer {
+  display: grid;
+  grid-template-columns: 44px 143px 26px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--window);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  transition: border-color calc(.15s * var(--time));
+}
+.kg-layer-name { color: var(--dim); font: 400 11px var(--mono); }
+.kg-chips { display: flex; gap: 5px; }
+.kg-chip {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text-2);
+  font: 500 12px var(--mono);
+}
+/* Уже лежит в конце буфера */
+.kg-chip.is-have { background: rgb(124 224 195 / .08); border-color: rgb(124 224 195 / .55); color: var(--accent); }
+/* Под курсором — эту продвинет выбор */
+.kg-chip.is-next { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 2px rgb(124 224 195 / .25); }
+.kg-layer-mark { color: var(--accent); font: 500 13px var(--mono); text-align: right; }
+.kg-layer.is-will { border-color: var(--accent); }
+/* Под курсором — собьёт начатое */
+.kg-layer.is-break .kg-chip.is-have { background: none; border-color: rgb(242 160 123 / .6); color: var(--warn); }
+.kg-layer.is-break .kg-layer-mark { color: var(--warn); font-size: 11px; }
+/* Собран — мятная галочка */
+.kg-layer.is-done { border-color: rgb(124 224 195 / .5); }
+.kg-layer.is-done .kg-chip { background: rgb(124 224 195 / .14); border-color: transparent; color: var(--accent); }
+.kg-layer.is-done .kg-layer-mark { font-size: 17px; animation: kg-check calc(.35s * var(--time)) ease-out; }
+@keyframes kg-check { from { opacity: 0; transform: scale(.4); } }
+
+.kg-tools { display: grid; gap: 8px; margin-top: 6px; }
+.kg-tools:empty { display: none; }
+.kg-help { height: 38px; border-color: rgb(255 122 182 / .5); color: var(--pink); }
+.kg-help:hover { border-color: var(--pink); color: var(--pink); }
+.kg-dev { height: 38px; border-style: dashed; color: var(--dim); font: 400 12px var(--mono); }
+.kg-tools .btn:disabled { opacity: .5; }
+
+/* ---------- Буфер ---------- */
+.kg-buffer { display: flex; align-items: center; gap: 14px; }
+.kg-slots { display: flex; gap: 6px; }
+.kg-slot {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 36px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  font: 500 13px var(--mono);
+}
+.kg-slot.is-filled { background: var(--panel-2); border-style: solid; animation: kg-slot calc(.18s * var(--time)) ease-out; }
+.kg-slot.is-ghost { border-color: rgb(124 224 195 / .6); color: var(--accent); opacity: .75; }
+@keyframes kg-slot { from { opacity: 0; transform: translateY(-4px); } }
+
+.kg-rule { color: var(--dim); font: 400 11px/1.5 var(--mono); }
+
+/* ---------- Успех: сетка рассыпается ---------- */
+.kg.is-scatter .kg-board { background: transparent; border-color: transparent; }
+.kg.is-scatter .kg-cell {
+  animation: kg-scatter calc(.65s * var(--time)) cubic-bezier(.5, 0, .75, 0) forwards;
+  animation-delay: calc(var(--delay) * var(--time));
+}
+@keyframes kg-scatter {
+  to { opacity: 0; filter: blur(2px); transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(.6); }
+}
+.kg.is-scatter :is(.kg-head, .kg-side, .kg-buffer, .kg-rule) { animation: kg-fade-out calc(.45s * var(--time)) ease-in forwards; }
+@keyframes kg-fade-out { to { opacity: 0; } }
+
+/* ---------- Ключ получен ---------- */
+.kg-done {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 320px;
+  text-align: center;
+  animation: kg-fade-in calc(.3s * var(--time)) ease-out;
+}
+.kg-key {
+  color: var(--accent);
+  font: 500 34px/1.2 var(--mono);
+  letter-spacing: .08em;
+  text-shadow: 0 0 18px rgb(124 224 195 / .25);
+}
+.kg-got { color: var(--accent); font: 500 12px var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+.kg-actions { display: flex; gap: 10px; margin-top: 8px; }
+.kg-actions .btn { height: 42px; }
+.kg-apply { border-color: var(--accent); color: var(--accent); }
+.kg-note { color: var(--muted); font: 400 12px var(--mono); }
+/* Пока ключ проявляется — подпись и кнопки спрятаны */
+.kg-done :is(.kg-got, .kg-actions, .kg-note) {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity calc(.3s * var(--time)), transform calc(.3s * var(--time)), visibility calc(.3s * var(--time));
+}
+.kg-done.is-ready :is(.kg-got, .kg-actions, .kg-note) { visibility: visible; opacity: 1; transform: none; }

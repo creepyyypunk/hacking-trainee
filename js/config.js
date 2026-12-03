@@ -12,3 +12,7 @@ export const TABS = [
   { id: 'telegram', title: 'Телеграм' },
   { id: 'geranka', title: 'Геранька', danger: true },
 ];
+
+// Режим разработчика: localhost или ?dev. Панель отладчика и кнопки вроде «решить мгновенно» — только в нём
+export const isDev = () => new URLSearchParams(location.search).has('dev')
+  || ['localhost', '127.0.0.1'].includes(location.hostname);

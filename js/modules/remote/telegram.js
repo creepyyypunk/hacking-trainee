@@ -32,7 +32,7 @@ import { icon } from './icons.js';
 
 const TEXT = remoteTexts.telegram;
 const TONES = 4; // цветов у аватарок чатов
-// Старые переписки длинные: рисуем первые CHUNK сообщений, остальные — порциями, когда до конца осталось LOAD_AHEAD px
+// Переписки длинные: рисуем последние CHUNK сообщений, более ранние — порциями, когда до верха осталось LOAD_AHEAD px
 const CHUNK = 50;
 const LOAD_AHEAD = 400;
 
@@ -41,7 +41,7 @@ const emptyForm = () => ({
   phone: '', phoneHint: '', phoneNote: '', code: '', codeHint: '', codeNote: '',
 });
 const form = emptyForm();
-const scrolls = new Map(); // старый чат → { top, count }: где его пролистали и сколько сообщений уже подгружено
+const scrolls = new Map(); // старый чат → { fromBottom, count }: где пролистали (px от низа) и сколько последних сообщений нарисовано
 const restored = new Set(); // чаты, которые идущая сцена уже восстановила
 let restoring = false;
 let keySeen = false;        // сообщение с ключом уже попадало на экран (tg:key:seen — один раз за открытие чата)
@@ -411,34 +411,32 @@ function fillChat(pane) {
     addText(msgs, 'p', 'tgm-cleared', TEXT.cleared);
     return;
   }
-  // Свежие чаты атаки короткие и живые: целиком и всегда внизу — там новые сообщения
-  if (chat.kind) {
-    appendMessages(msgs, chat, 0, chat.messages.length);
-    msgs.scrollTop = msgs.scrollHeight;
-    return;
-  }
-  // Старые переписки открываются сверху, с первого сообщения: первые CHUNK, остальные — порциями при прокрутке вниз.
-  // Вернулась — там, где была, со всем, что уже подгрузилось. state.at === 'key' (прыжок на шаг) — сразу на ключе
-  const saved = scrolls.get(chat.id);
-  let shown = Math.min(chat.messages.length, saved?.count ?? CHUNK);
+  // Как в обычном мессенджере: чат открывается внизу, на последних сообщениях. Рисуем последние CHUNK, более ранние —
+  // порциями при прокрутке вверх, без прыжка. Вернулась — там, где была (позиция считается от низа), со всем, что уже
+  // подгрузилось. Чаты атаки — всегда внизу: там новые сообщения. state.at === 'key' (прыжок на шаг) — сразу на ключе
+  const total = chat.messages.length;
+  const saved = chat.kind ? null : scrolls.get(chat.id);
+  let start = Math.max(0, total - (saved?.count ?? CHUNK)); // первое нарисованное сообщение
   const keyIndex = state.at === 'key' && chat.id === KEY_CHAT && msgs.clientHeight > 0
     ? chat.messages.findIndex((message) => message.key) : -1;
-  if (keyIndex >= 0) shown = Math.max(shown, keyIndex + 1);
-  appendMessages(msgs, chat, 0, shown);
+  if (keyIndex >= 0) start = Math.min(start, Math.max(0, keyIndex - 5));
+  msgs.append(renderRange(chat, start, total));
   const key = keyIndex >= 0 ? msgs.querySelector('.tgm-msg.is-key') : null;
   if (key) {
     msgs.scrollTop = key.offsetTop - (msgs.clientHeight - key.offsetHeight) / 2;
     state.at = null;
   } else {
-    msgs.scrollTop = saved?.top ?? 0;
+    msgs.scrollTop = saved ? msgs.scrollHeight - saved.fromBottom : msgs.scrollHeight;
   }
-  const remember = () => scrolls.set(chat.id, { top: msgs.scrollTop, count: shown });
+  const remember = () => {
+    if (!chat.kind) scrolls.set(chat.id, { fromBottom: msgs.scrollHeight - msgs.scrollTop, count: total - start });
+  };
   remember();
   msgs.addEventListener('scroll', () => {
-    if (shown < chat.messages.length && msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < LOAD_AHEAD) {
-      const next = Math.min(chat.messages.length, shown + CHUNK);
-      appendMessages(msgs, chat, shown, next);
-      shown = next;
+    if (start > 0 && msgs.scrollTop < LOAD_AHEAD) {
+      const from = Math.max(0, start - CHUNK);
+      prependMessages(msgs, chat, from, start);
+      start = from;
     }
     remember();
     checkKey(msgs);
@@ -446,9 +444,9 @@ function fillChat(pane) {
   checkKey(msgs);
 }
 
-// Сообщения с from по to (не включая) — в конец ленты, с разделителями дней
-function appendMessages(msgs, chat, from, to) {
-  let day = from > 0 ? chat.messages[from - 1].date.slice(0, 10) : null;
+// Сообщения с from по to (не включая) с разделителями дней; первое — всегда со своим днём
+function renderRange(chat, from, to) {
+  let day = null;
   const part = document.createDocumentFragment();
   for (const message of chat.messages.slice(from, to)) {
     const date = message.date.slice(0, 10);
@@ -458,10 +456,23 @@ function appendMessages(msgs, chat, from, to) {
     }
     part.append(createMessage(message));
   }
-  msgs.append(part);
+  return part;
 }
 
-// Ключ нашла, когда его сообщение показалось на экране (оно последнее в чате — надо долистать)
+// Более ранние сообщения — в начало ленты. Видимое не прыгает: прокрутка сдвигается ровно на высоту добавленного
+// (встроенная «якорная» прокрутка браузера в .tgm-msgs выключена, иначе сдвиг был бы двойным)
+function prependMessages(msgs, chat, from, to) {
+  const height = msgs.scrollHeight;
+  // Разделитель дня у прежнего первого сообщения лишний, если добавленные кончаются тем же днём
+  const first = msgs.firstElementChild;
+  if (first?.classList.contains('tgm-day') && chat.messages[to - 1].date.slice(0, 10) === chat.messages[to].date.slice(0, 10)) {
+    first.remove();
+  }
+  msgs.prepend(renderRange(chat, from, to));
+  msgs.scrollTop += msgs.scrollHeight - height;
+}
+
+// Ключ нашла, когда его сообщение показалось на экране (оно в середине «вики» — надо долистать вверх)
 function checkKey(msgs) {
   if (keySeen || restoring || state.chat !== KEY_CHAT) return;
   const key = msgs.querySelector('.tgm-msg.is-key');
@@ -553,10 +564,12 @@ function createMessage(message) {
     addText(el, 'span', 'tgm-lost', TEXT.unrestored);
     el.addEventListener('click', () => onBroken(el));
   } else if (message.key) {
-    // Заметка сеснея себе: подпись над шифром (note), шифр, подпись под ним (caption)
+    // Шифр и приписка в той же строке (tail: «— от папки»); необязательные строки над ним (note) и под ним (caption)
     el.classList.add('is-key');
     if (message.note) fillParts(addText(el, 'p', 'tgm-text', ''), message.note);
-    addText(el, 'p', 'tgm-cipher', message.text);
+    const line = addText(el, 'p', 'tgm-key-line', '');
+    addText(line, 'span', 'tgm-cipher', message.text);
+    if (message.tail) addText(line, 'span', 'tgm-part tgm-key-tail', ` ${message.tail}`);
     if (message.caption) fillParts(addText(el, 'p', 'tgm-text', ''), message.caption);
     const send = addText(el, 'button', 'rd-action is-accent tgm-send', '');
     send.type = 'button';

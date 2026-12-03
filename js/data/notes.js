@@ -6,6 +6,17 @@
 export const BROKEN = '[[BROKEN]]';
 
 export const NOTES = [
+    {
+    id: 'fear',
+    title: 'Кого бояться',
+    date: '15.11.2026',
+    text: [
+      '— Аджика',
+      '— Бульбик',
+      '— Алина Сергеевна 2005',
+      '— Алинка',
+    ].join('\n'),
+  },
   {
     id: 'movies',
     title: 'фильмы посмотреть',

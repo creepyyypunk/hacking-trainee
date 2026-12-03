@@ -8,9 +8,10 @@
 //            src — настоящий файл (assets/chats/<id>/…)
 //   broken — true: всё сообщение не восстановлено, вместо пузыря — смаз (text у такого нет)
 // injected.json — сообщения, которые игра ВСТАВЛЯЕТ поверх экспорта (экспорт не правим):
-//   { messages: [{ chat: <id чата>, after: <индекс сообщения в его messages, с 0> | 'end', message: { … } }] }
-//   у вставки нет date — берётся дата сообщения перед ней; key: true — зашифрованный ключ
-//   (note — подпись над шифром, caption — под ним)
+//   { messages: [{ chat: <id чата>, after: <индекс сообщения в файле чата, с 0> | 'end', messages: [{ … }, …] }] }
+//   (вместо messages можно одно message). after — индекс в исходном файле чата: вставки друг друга не сдвигают,
+//   несколько сообщений одной вставки идут подряд по порядку. У вставки нет date — берётся дата сообщения перед ней.
+//   key: true — зашифрованный ключ: text — шифр, tail — приписка в той же строке, note — строка над ним, caption — под ним
 
 // Чаты в списке Телеграма — в этом порядке (имя файла без .json, латиницей; подпись чата — title внутри файла).
 const CHAT_FILES = ['shket', 'vika', 'mari', 'pudel'];
@@ -35,15 +36,19 @@ const [chats, injected] = await Promise.all([
   }),
 ]);
 
-for (const { chat: id, after, message } of injected.messages ?? []) {
-  const chat = chats.find((item) => item.id === id);
-  if (!chat) {
-    console.error(`injected.json: нет чата «${id}»`);
-    continue;
-  }
-  const at = after === 'end' ? chat.messages.length : Math.max(0, Math.min(after + 1, chat.messages.length));
-  const before = chat.messages[at - 1];
-  chat.messages.splice(at, 0, { date: before?.date ?? '', ...message, injected: true });
+// Индексы after — по исходным файлам: вставляем с конца, чтобы ранние вставки не сдвигали поздние
+// (при равном after — последняя по списку первой, тогда по порядку они и лягут)
+const inserts = (injected.messages ?? []).map((item, order) => {
+  const chat = chats.find(({ id }) => id === item.chat);
+  if (!chat) console.error(`injected.json: нет чата «${item.chat}»`);
+  const at = item.after === 'end' ? Infinity : item.after + 1;
+  return { chat, at, order, messages: item.messages ?? (item.message ? [item.message] : []) };
+}).filter(({ chat }) => chat).sort((a, b) => b.at - a.at || b.order - a.order);
+
+for (const { chat, at: wanted, messages } of inserts) {
+  const at = Math.max(0, Math.min(wanted, chat.messages.length));
+  const date = chat.messages[at - 1]?.date ?? '';
+  chat.messages.splice(at, 0, ...messages.map((message) => ({ date, ...message, injected: true })));
 }
 
 export const CHATS = chats;

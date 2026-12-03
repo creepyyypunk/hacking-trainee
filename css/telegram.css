@@ -132,7 +132,8 @@
 .tgm-head-title { font-size: 13.5px; font-weight: 500; }
 .tgm-head-sub { color: var(--dim); font-size: 11px; }
 
-/* position: relative — от него offsetTop сообщений: так чат с ключом открывается на ключе */
+/* position: relative — от него offsetTop сообщений: так прыжок на шаг открывает чат сразу на ключе.
+   overflow-anchor: none — ранние сообщения подгружаются сверху, позицию держит JS (prependMessages в telegram.js) */
 .tgm-msgs {
   position: relative;
   display: flex;
@@ -142,6 +143,7 @@
   min-height: 0;
   padding: 14px 18px;
   overflow-y: auto;
+  overflow-anchor: none;
   scrollbar-color: var(--line) transparent;
   scrollbar-width: thin;
 }
@@ -201,7 +203,8 @@
 
 /* Зашифрованный ключ */
 .tgm-msg.is-key { flex-direction: column; align-items: flex-start; gap: 6px; border: 1px solid rgb(124 224 195 / .45); }
-.tgm-cipher { margin: 0; color: var(--accent); font: 500 13px var(--mono); letter-spacing: .04em; white-space: nowrap; }
+.tgm-key-line { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.tgm-cipher { color: var(--accent); font: 500 13px var(--mono); letter-spacing: .04em; white-space: nowrap; }
 .tgm-msg.is-key .tgm-time { align-self: flex-end; }
 .tgm-send { height: 26px; padding: 0 9px; font-size: 11.5px; }
 
